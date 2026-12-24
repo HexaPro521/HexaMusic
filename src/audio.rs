@@ -10,7 +10,13 @@ use std::sync::{Arc, Mutex};
 #[cfg(not(target_os = "android"))]
 use std::sync::mpsc;
 
-const MIC_HELP: &str = if cfg!(windows) { " Check that Windows allows desktop apps to use the microphone." } else { "" };
+const MIC_HELP: &str = if cfg!(windows) {
+    " Check that Windows allows desktop apps to use the microphone."
+} else if cfg!(target_os = "macos") {
+    " Check that HexaMusic is allowed in System Settings > Privacy & Security > Microphone."
+} else {
+    ""
+};
 
 /// Audio arriving from the input device while recording.
 struct Take {
@@ -64,6 +70,13 @@ fn flush_denormals() {
         std::arch::asm!("stmxcsr [{}]", in(reg) &mut csr, options(nostack));
         csr |= 0x8040;
         std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack));
+    }
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        let mut fpcr: u64;
+        std::arch::asm!("mrs {}, fpcr", out(reg) fpcr, options(nomem, nostack));
+        fpcr |= 1 << 24;
+        std::arch::asm!("msr fpcr, {}", in(reg) fpcr, options(nomem, nostack));
     }
 }
 

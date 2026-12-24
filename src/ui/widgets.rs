@@ -243,6 +243,11 @@ pub fn hscroll(ui: &mut Ui, rect: Rect, id: &str, pos: &mut f64, view: f64, tota
     ui.painter().rect_filled(Rect::from_min_size(pos2(a, rect.top() + 2.0), vec2(w, rect.height() - 4.0)), 4.0, c);
 }
 
+/// A shortcut as it is called on this computer.
+pub fn keys(ctx: &egui::Context, s: &str) -> String {
+    if ctx.os().is_mac() { s.replace("Ctrl+wheel", "Cmd+wheel").replace("Ctrl", "Cmd").replace("Alt", "Option") } else { s.into() }
+}
+
 /// Bars and beats behind a timeline. Returns nothing; labels go in the ruler.
 pub fn grid(p: &egui::Painter, rect: Rect, first: f64, ppb: f64, bar: f64, unit: f64, snap: f64) {
     let x = |b: f64| rect.left() + ((b - first) * ppb) as f32;

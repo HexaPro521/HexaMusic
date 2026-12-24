@@ -1,0 +1,60 @@
+# Tests and packages the Linux and macOS versions. Runs for version tags, for branches
+# called ci/..., and by hand from the Actions page. Not on every push: Mac time is costly.
+name: Linux and macOS
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: ["ci/**"]
+permissions:
+  contents: read
+jobs:
+  linux:
+    # An old system on purpose: the program then also runs on everything newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libasound2-plugins pulseaudio xvfb x11-apps imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 libxcursor1 libxi6 libx11-xcb1
+      - name: Tests
+        run: cargo test
+      - name: Playback on a virtual sound card
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=test
+          printf 'pcm.!default pulse\nctl.!default pulse\n' > ~/.asoundrc
+          cargo test --lib real_device -- --ignored --nocapture
+      - name: Package
+        run: sh platform/linux/package.sh
+      - name: Install and start it
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -s "-screen 0 1440x900x24" sh -c 'hexamusic & p=$!; sleep 12; kill -0 $p && import -window root dist/linux.png; kill $p'
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist }
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test
+      - name: Package
+        run: sh platform/macos/package.sh
+      - name: Start it from the disk image
+        run: |
+          hdiutil attach -quiet dist/*.dmg
+          cp -R /Volumes/HexaMusic/HexaMusic.app /Applications/
+          lipo -archs /Applications/HexaMusic.app/Contents/MacOS/hexamusic
+          open /Applications/HexaMusic.app
+          sleep 12
+          pgrep -x hexamusic
+          screencapture -x dist/macos.png || true
+          pkill -x hexamusic
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: macos, path: dist }

@@ -1,4 +1,4 @@
-//! Windows: ordinary file dialogs.
+//! Windows, macOS and Linux: ordinary file dialogs.
 
 use super::*;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub const LIBRARY: bool = false;
 pub const EXIT: bool = true;
 pub const TOUCH: bool = false;
-pub const DEFAULT_DEVICE: &str = "Windows default";
+pub const DEFAULT_DEVICE: &str = "System default";
 
 pub fn pick(want: Want, label: &str, exts: &[&str], many: bool) {
     let d = rfd::FileDialog::new().add_filter(label, exts);

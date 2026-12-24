@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HexaMusic
+GenericName=Music Editor
+Comment=Record, edit and mix music
+Exec=hexamusic
+Icon=hexamusic
+Terminal=false
+Categories=AudioVideo;Audio;AudioVideoEditing;Midi;
+StartupWMClass=hexamusic

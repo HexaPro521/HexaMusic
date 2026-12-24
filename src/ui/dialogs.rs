@@ -89,7 +89,7 @@ impl App {
         ui.scope(|ui| {
             let phone = self.compact || self.touch;
             let item = |ui: &mut Ui, name: &str, key: &str| {
-                let hit = ui.add(egui::Button::new(name).shortcut_text(if phone { "" } else { key })).clicked();
+                let hit = ui.add(egui::Button::new(name).shortcut_text(if phone { String::new() } else { keys(ui.ctx(), key) })).clicked();
                 if hit {
                     // The phone menu is nested deeper than egui closes by itself.
                     egui::Popup::close_all(ui.ctx());
@@ -146,10 +146,10 @@ impl App {
             });
             ui.menu_button("Edit", |ui| {
                 ui.set_min_width(200.0);
-                if ui.add_enabled(self.can_undo(), egui::Button::new("Undo").shortcut_text("Ctrl+Z")).clicked() {
+                if ui.add_enabled(self.can_undo(), egui::Button::new("Undo").shortcut_text(keys(ui.ctx(), "Ctrl+Z"))).clicked() {
                     self.undo();
                 }
-                if ui.add_enabled(self.can_redo(), egui::Button::new("Redo").shortcut_text("Ctrl+Y")).clicked() {
+                if ui.add_enabled(self.can_redo(), egui::Button::new("Redo").shortcut_text(keys(ui.ctx(), "Ctrl+Y"))).clicked() {
                     self.redo();
                 }
                 ui.separator();
@@ -454,8 +454,8 @@ impl App {
         window(ctx, title).open(&mut help).show(ctx, |ui| fit(ui, |ui| {
             egui::Grid::new("help").num_columns(2).spacing(vec2(24.0, 5.0)).show(ui, |ui| {
                 for (k, v) in list {
-                    ui.label(RichText::new(*k).strong().color(if v.is_empty() { ACCENT } else { TEXT }));
-                    ui.label(*v);
+                    ui.label(RichText::new(keys(ctx, k)).strong().color(if v.is_empty() { ACCENT } else { TEXT }));
+                    ui.label(keys(ctx, v));
                     ui.end_row();
                 }
             });

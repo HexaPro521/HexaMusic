@@ -484,7 +484,17 @@ impl Default for Settings {
 /// Set once at start on systems where the program is told where to keep its files.
 pub static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 pub fn data_dir() -> PathBuf {
-    DATA_DIR.get().cloned().unwrap_or_else(|| std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("HexaMusic"))
+    DATA_DIR.get().cloned().unwrap_or_else(|| {
+        let var = |v| std::env::var_os(v).map(PathBuf::from).filter(|p| p.is_absolute());
+        let dir = if cfg!(windows) {
+            var("APPDATA")
+        } else if cfg!(target_os = "macos") {
+            var("HOME").map(|h| h.join("Library/Application Support"))
+        } else {
+            var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))
+        };
+        dir.unwrap_or_else(std::env::temp_dir).join("HexaMusic")
+    })
 }
 impl Settings {
     pub fn remember(&mut self, p: &Path) {

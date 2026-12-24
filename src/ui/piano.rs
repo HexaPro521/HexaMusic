@@ -584,7 +584,7 @@ impl App {
                 }
             }).response, "Scale");
             let n = self.notes.len();
-            let info = if n > 0 { format!("{n} selected") } else { "Right-click erases. Ctrl+wheel zooms.".into() };
+            let info = if n > 0 { format!("{n} selected") } else { keys(ui.ctx(), "Right-click erases. Ctrl+wheel zooms.") };
             if !roomy {
                 return;
             }

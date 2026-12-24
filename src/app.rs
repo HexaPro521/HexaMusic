@@ -1121,7 +1121,12 @@ impl App {
             if self.library {
                 return;
             }
-            let _ = std::fs::remove_file(self.auto_path());
+            if self.quitting || !self.dirty() {
+                let _ = std::fs::remove_file(self.auto_path());
+            } else {
+                // Ended by the system without a question: offer the work next time.
+                let _ = io::save_project(&self.auto_path(), &self.p);
+            }
             self.lock = None;
             let _ = std::fs::remove_file(self.auto_path().with_extension("lock"));
         }
@@ -1435,7 +1440,7 @@ impl App {
         for e in events {
             match e {
                 Event::Copy | Event::Cut => {
-                    // Something must be on the system clipboard or Windows sends no paste.
+                    // Something must be on the system clipboard or no paste event arrives.
                     ctx.copy_text("HexaMusic".into());
                     if e == Event::Copy { self.copy() } else { self.cut() }
                 }
@@ -1521,6 +1526,8 @@ impl App {
             (true, false, Key::N) => self.request(Action::New),
             (true, false, Key::I) => self.import_dialog(),
             (true, false, Key::E) => self.show_export = true,
+            #[cfg(target_os = "macos")]
+            (true, false, Key::Q) => self.request(Action::Quit),
             (true, false, Key::T) => self.add_track(TrackKind::Instrument),
             (true, true, Key::T) => self.add_track(TrackKind::Audio),
             (true, false, Key::J) => {

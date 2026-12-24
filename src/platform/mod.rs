@@ -1,4 +1,4 @@
-//! What differs between Windows, Android and the browser.
+//! What differs between desktop systems, Android and the browser.
 //!
 //! Every platform offers the same functions. Answers that may take a while
 //! (a file being chosen, a permission being granted) arrive later as an [`Event`].

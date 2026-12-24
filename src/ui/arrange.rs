@@ -877,13 +877,13 @@ impl App {
         if ui.button("Split at playhead    S").clicked() {
             self.split();
         }
-        if ui.button("Duplicate    Ctrl+D").clicked() {
+        if ui.button(keys(ui.ctx(), "Duplicate    Ctrl+D")).clicked() {
             self.duplicate();
         }
         if ui.button("Repeat 4 times").clicked() {
             (0..3).for_each(|_| self.duplicate());
         }
-        if midi && self.clips.len() > 1 && ui.button("Join clips    Ctrl+J").clicked() {
+        if midi && self.clips.len() > 1 && ui.button(keys(ui.ctx(), "Join clips    Ctrl+J")).clicked() {
             self.p.merge_midi(&self.clips.clone());
         }
         if ui.button(if muted { "Unmute clip" } else { "Mute clip" }).clicked() {
@@ -903,10 +903,10 @@ impl App {
             self.sampler_from(id, track);
         }
         ui.separator();
-        if ui.button("Cut    Ctrl+X").clicked() {
+        if ui.button(keys(ui.ctx(), "Cut    Ctrl+X")).clicked() {
             self.cut();
         }
-        if ui.button("Copy    Ctrl+C").clicked() {
+        if ui.button(keys(ui.ctx(), "Copy    Ctrl+C")).clicked() {
             self.copy();
         }
         if ui.button("Delete    Del").clicked() {
