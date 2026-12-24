@@ -1,10 +1,9 @@
-# Tests and packages the Linux and macOS versions. Runs for version tags, for branches
-# called ci/..., and by hand from the Actions page. Not on every push: Mac time is costly.
+# Tests and packages the Linux and macOS versions. Runs for branches called ci/... and
+# by hand from the Actions page; the results are attached to the run. Not on every push: Mac time is costly.
 name: Linux and macOS
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
     branches: ["ci/**"]
 permissions:
   contents: read
