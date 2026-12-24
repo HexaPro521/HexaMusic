@@ -279,7 +279,7 @@ impl App {
             }
             let end = if self.compact { egui::Layout::left_to_right(egui::Align::Center) } else { egui::Layout::right_to_left(egui::Align::Center) };
             ui.with_layout(end, |ui| {
-                let (r, m) = ui.allocate_exact_size(vec2(if self.compact { 80.0 } else { 150.0 }, 14.0), Sense::click());
+                let (r, m) = ui.allocate_exact_size(vec2(if self.compact { 80.0 } else { ui.available_width().clamp(60.0, 150.0) }, 14.0), Sense::click());
                 meter(ui.painter(), r, self.levels.get(&MASTER).copied().unwrap_or_default(), false);
                 if m.on_hover_text(format!("Master level. Highest peak {}. Click to reset.", db_text(gain_to_db(self.peak)))).clicked() {
                     self.peak = 0.0;

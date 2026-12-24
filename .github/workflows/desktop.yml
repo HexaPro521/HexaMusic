@@ -47,6 +47,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Tests
         run: cargo test
+      - name: Playback
+        run: cargo test --lib real_device -- --ignored --nocapture
       - name: Package
         run: sh platform/macos/package.sh
       - name: Start it from the disk image

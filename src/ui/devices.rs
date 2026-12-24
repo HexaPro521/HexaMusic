@@ -60,6 +60,7 @@ impl App {
                 }
                 ui.vertical(|ui| {
                     ui.add_space(8.0);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     ui.menu_button("+ Add effect", |ui| {
                         for k in FxKind::ALL {
                             if ui.button(k.name()).clicked() {
