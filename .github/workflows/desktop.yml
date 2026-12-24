@@ -21,11 +21,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends libasound2-dev pulseaudio xvfb x11-apps imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 libxcursor1 libxi6 libx11-xcb1
       - name: Tests
         run: cargo test
-      - name: Playback on a virtual sound card
+      - name: Playback and recording on a virtual sound card
         run: |
           pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=test
-          cargo test --lib real_device -- --ignored --nocapture
+          pactl load-module module-null-sink sink_name=test sink_properties=device.description=test
+          cargo test --lib real_ -- --ignored --nocapture --test-threads=1
+        env:
+          HEXA_TEST_INPUT: Monitor of test
       - name: Package
         run: sh platform/linux/package.sh
       - name: Install and start it

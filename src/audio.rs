@@ -80,6 +80,33 @@ fn flush_denormals() {
     }
 }
 
+/// Sound servers on Linux refuse a client whose cookie is not 256 bytes long, and the
+/// client library sends none when the user has no cookie file. The contents do not
+/// matter: programs of the same user are let in anyway.
+/// Call this before other threads start, as it may set an environment variable.
+pub fn prepare() {
+    #[cfg(target_os = "linux")]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let home = |v: &str, rest: &str| std::env::var_os(v).map(|d| std::path::Path::new(&d).join(rest));
+            let known = [home("PULSE_COOKIE", ""), home("HOME", ".config/pulse/cookie"), home("HOME", ".pulse-cookie")];
+            if known.into_iter().flatten().any(|p| p.exists()) {
+                return;
+            }
+            let own = crate::io::data_dir().join("pulse-cookie");
+            let _ = std::fs::create_dir_all(crate::io::data_dir());
+            if std::fs::write(&own, [0u8; 256]).is_ok() {
+                unsafe { std::env::set_var("PULSE_COOKIE", own) };
+            }
+        });
+    }
+}
+fn host() -> cpal::Host {
+    prepare();
+    cpal::default_host()
+}
+
 fn find(list: impl Iterator<Item = cpal::Device>, want: &str) -> Option<cpal::Device> {
     let mut list = list;
     list.find(|d| device_name(d) == want)
@@ -88,10 +115,10 @@ fn device_name(d: &cpal::Device) -> String {
     d.description().map_or_else(|_| "Unknown device".into(), |d| d.name().to_string())
 }
 pub fn output_names() -> Vec<String> {
-    cpal::default_host().output_devices().map_or(vec![], |d| d.map(|d| device_name(&d)).collect())
+    host().output_devices().map_or(vec![], |d| d.map(|d| device_name(&d)).collect())
 }
 pub fn input_names() -> Vec<String> {
-    cpal::default_host().input_devices().map_or(vec![], |d| d.map(|d| device_name(&d)).collect())
+    host().input_devices().map_or(vec![], |d| d.map(|d| device_name(&d)).collect())
 }
 
 macro_rules! by_format {
@@ -109,14 +136,16 @@ macro_rules! by_format {
 
 impl Audio {
     pub fn open(set: &Settings, project: &Project, fonts: &Fonts) -> Result<Self, String> {
-        let host = cpal::default_host();
+        let host = host();
         let dev = set.output.as_ref().and_then(|n| find(host.output_devices().ok()?, n));
         let dev = dev.or_else(|| host.default_output_device()).ok_or("No audio output device was found")?;
         let cfg = dev.default_output_config().map_err(|e| format!("Audio output: {e}"))?;
         let sr = cfg.sample_rate();
         let mut stream_cfg: cpal::StreamConfig = cfg.into();
-        if set.buffer > 0 {
-            stream_cfg.buffer_size = cpal::BufferSize::Fixed(set.buffer);
+        // Left to themselves, Linux sound servers may choose half a second.
+        let buffer = if cfg!(target_os = "linux") && set.buffer == 0 { 1024 } else { set.buffer };
+        if buffer > 0 {
+            stream_cfg.buffer_size = cpal::BufferSize::Fixed(buffer);
         }
         let mut prep = Preparer::new(sr as f32);
         let shared = Arc::new(Shared::default());
@@ -157,7 +186,7 @@ impl Audio {
 
     /// Open the input device; samples are kept once the transport rolls.
     pub fn start_recording(&mut self, set: &Settings) -> Result<(), String> {
-        let host = cpal::default_host();
+        let host = host();
         let dev = set.input.as_ref().and_then(|n| find(host.input_devices().ok()?, n));
         let dev = dev.or_else(|| host.default_input_device()).ok_or("No audio input device was found")?;
         let cfg = dev.default_input_config().map_err(|e| format!("Audio input: {e}.{MIC_HELP}"))?;
