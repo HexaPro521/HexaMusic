@@ -25,6 +25,9 @@ jobs:
         run: |
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=test sink_properties=device.description=test
+          # An idle virtual card first sleeps for two seconds; real ones do not. Keep it awake.
+          pacat --playback --latency-msec=20 /dev/zero &
+          sleep 3
           cargo test --lib real_ -- --ignored --nocapture --test-threads=1
         env:
           HEXA_TEST_INPUT: Monitor of test
@@ -34,7 +37,7 @@ jobs:
         run: |
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -s "-screen 0 1440x900x24" sh -c 'hexamusic & p=$!; sleep 12; kill -0 $p && import -window root dist/linux.png; kill $p'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: linux, path: dist }
   macos:
     runs-on: macos-latest
@@ -56,6 +59,6 @@ jobs:
           pgrep -x hexamusic
           screencapture -x dist/macos.png || true
           pkill -x hexamusic
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: macos, path: dist }
