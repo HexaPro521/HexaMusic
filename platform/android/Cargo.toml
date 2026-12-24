@@ -1,0 +1,13 @@
+[package]
+name = "hexamusic-android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+hexamusic = { path = "../.." }
+eframe = { version = "0.38.1", default-features = false }
+android-activity = { version = "0.6", features = ["native-activity"] }

@@ -1,0 +1,72 @@
+[workspace]
+members = [".", "platform/engine", "platform/web", "platform/android"]
+default-members = ["."]
+
+[package]
+name = "hexamusic"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["app"]
+# Everything with a user interface. Without it only the sound engine is built.
+app = ["dep:eframe", "dep:egui", "dep:cpal", "dep:midir", "dep:rtrb", "dep:rfd", "dep:jni", "dep:ndk-context", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-time"]
+
+[dependencies]
+egui = { version = "0.38.1", optional = true }
+hound = "3.5.1"
+midly = "0.5.3"
+mp3lame-encoder = "0.3.0"
+rustysynth = "1.3.8"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm", "aiff", "alac"] }
+web-time = { version = "1.1.0", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal = { version = "0.18.2", optional = true }
+rtrb = { version = "0.4.1", optional = true }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+eframe = { version = "0.38.1", optional = true }
+midir = { version = "0.11.2", optional = true }
+rfd = { version = "0.18.0", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+jni = { version = "0.22", optional = true }
+ndk-context = { version = "0.1", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["default_fonts", "glow"] }
+js-sys = { version = "0.3", optional = true }
+libm = "0.2"
+wasm-bindgen = { version = "=0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
+
+[lib]
+name = "hexamusic"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hexamusic"
+path = "src/main.rs"
+required-features = ["app"]
+
+# Real-time audio needs optimisation even while developing.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.web]
+inherits = "release"
+panic = "abort"
