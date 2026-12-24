@@ -14,18 +14,17 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libasound2-plugins pulseaudio xvfb x11-apps imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 libxcursor1 libxi6 libx11-xcb1
+          sudo apt-get install -y --no-install-recommends libasound2-dev pulseaudio xvfb x11-apps imagemagick mesa-vulkan-drivers libxkbcommon-x11-0 libxcursor1 libxi6 libx11-xcb1
       - name: Tests
         run: cargo test
       - name: Playback on a virtual sound card
         run: |
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=test
-          printf 'pcm.!default pulse\nctl.!default pulse\n' > ~/.asoundrc
           cargo test --lib real_device -- --ignored --nocapture
       - name: Package
         run: sh platform/linux/package.sh
@@ -36,10 +35,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: dist }
   macos:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
       - name: Tests
         run: cargo test

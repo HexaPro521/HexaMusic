@@ -1,7 +1,7 @@
 # HexaMusic
 
-A multitrack music editor for Windows, Android and the web, written in Rust.
-All three share the same engine, project format and interface, so a project made on one opens on the others.
+A multitrack music editor for Windows, macOS, Linux, Android and the web, written in Rust.
+All versions share the same engine, project format and interface, so a project made on one opens on the others.
 Press F1 (or Help) inside the program for shortcuts. **File > Open demo song** shows most features at once.
 
 ## Windows
@@ -10,6 +10,23 @@ Press F1 (or Help) inside the program for shortcuts. **File > Open demo song** s
     cargo test                     # no sound card needed
 
 The finished program is `target\release\hexamusic.exe`; it needs no other files.
+
+## Linux
+
+    sh platform/linux/package.sh   # writes a .deb and a .tar.gz to dist
+
+Install the package with `sudo apt install ./HexaMusic-*.deb`, or unpack the archive and run `hexamusic`.
+The released files need a 64-bit PC with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36).
+
+## macOS
+
+    sh platform/macos/package.sh   # on a Mac; writes a .dmg to dist
+
+One program for Apple and Intel processors, macOS 11 or newer. Drag it to Applications.
+It is not notarized by Apple, so the first start is blocked: open **System Settings > Privacy & Security**
+and choose **Open Anyway**. Shortcuts use Cmd where other systems use Ctrl.
+
+Without a Mac: GitHub builds both on its own machines, see `.github/workflows/desktop.yml`.
 
 ## Website
 
@@ -43,7 +60,7 @@ It is signed with this computer's debug key. Google Play wants your own key and 
 
 - One tempo and time signature per song.
 - No VST or other plug-ins.
-- Audio is stored in the project, SoundFonts are not. On Windows they are referenced by path; on Android and the web
+- Audio is stored in the project, SoundFonts are not. On Windows, macOS and Linux they are referenced by path; on Android and the web
   they are kept in the program, so load the font again after moving a project to another device.
 - On Android and the web, projects live in the program's own list. Clearing the app's or browser's data deletes them;
   use **File > Save a copy as a file** for anything that matters.
@@ -59,8 +76,9 @@ It is signed with this computer's debug key. Google Play wants your own key and 
 | `audio.rs`, `io.rs`, `edit.rs` | Devices, files, audio and note editing |
 | `app.rs`, `ui/` | Application state and interface |
 | `job.rs` | Slow work done in the background: import, processing, export |
-| `src/platform/` | What differs between Windows, Android and the web |
+| `src/platform/` | What differs between desktop systems, Android and the web |
 | `platform/web`, `platform/engine` | The website, and the engine alone for its audio thread and workers |
+| `platform/linux`, `platform/macos` | Packaging |
 | `platform/android` | The Android app's start-up code, Java part and resources |
 
 Two more tests use real devices (silently): `cargo test --lib real_ -- --ignored --nocapture`.
