@@ -63,6 +63,8 @@ pub struct Toast {
     pub text: String,
     pub error: bool,
     pub until: Instant,
+    pub born: Instant,
+    pub id: u64,
 }
 
 pub struct Record {
@@ -97,12 +99,17 @@ pub struct App {
     pub set: Settings,
     pub audio: Option<Audio>,
     pub audio_error: Option<String>,
+    /// The graphics system in use.
+    pub gpu: String,
     midi: Option<MidiIn>,
     sent: Project,
     pub shared: Arc<Shared>,
     pub fonts: Fonts,
     bad_fonts: BTreeSet<String>,
     pub levels: HashMap<Id, [f32; 2]>,
+    /// Highest recent level of each meter and its age in seconds.
+    pub holds: HashMap<Id, [(f32, f32); 2]>,
+    pub(crate) motion: crate::ui::anim::Motion,
     pub peak: f32,
     pub jobs: Vec<Job>,
     pub toasts: Vec<Toast>,
@@ -152,7 +159,7 @@ pub struct App {
     play_from: f64,
     pub typing: bool,
     pub octave: i32,
-    held: BTreeMap<u8, Vec<Id>>,
+    pub(crate) held: BTreeMap<u8, Vec<Id>>,
     key_notes: HashMap<egui::Key, u8>,
     audition: Option<(Id, u8, Instant)>,
     taps: Vec<Instant>,
@@ -177,10 +184,13 @@ pub const GRIDS: [(&str, f64); 10] = [
 
 impl App {
     /// The program as the user runs it.
-    pub fn start(ctx: &egui::Context) -> Self {
+    pub fn start(cc: &eframe::CreationContext) -> Self {
+        let ctx = &cc.egui_ctx;
         let _ = platform::CTX.set(ctx.clone());
         let mut a = Self::bare(ctx);
         a.real = true;
+        a.gpu = crate::gpu::describe(cc);
+        eprintln!("Graphics: {}", a.gpu);
         a.library = platform::LIBRARY;
         a.touch = platform::TOUCH;
         a.set = platform::load_settings();
@@ -216,10 +226,13 @@ impl App {
             fonts: Fonts::new(),
             bad_fonts: BTreeSet::new(),
             levels: HashMap::new(),
+            holds: HashMap::new(),
+            motion: Default::default(),
             peak: 0.0,
             jobs: vec![],
             toasts: vec![],
             real: false,
+            gpu: String::new(),
             library: false,
             show_library: false,
             deleting: None,
@@ -271,10 +284,14 @@ impl App {
     }
 
     pub fn toast(&mut self, text: impl Into<String>) {
-        self.toasts.push(Toast { text: text.into(), error: false, until: Instant::now() + Duration::from_secs(4) });
+        self.say(text.into(), false, 4);
     }
     pub fn error(&mut self, text: impl Into<String>) {
-        self.toasts.push(Toast { text: text.into(), error: true, until: Instant::now() + Duration::from_secs(9) });
+        self.say(text.into(), true, 9);
+    }
+    fn say(&mut self, text: String, error: bool, secs: u64) {
+        let (born, id) = (Instant::now(), self.toasts.last().map_or(0, |t| t.id + 1));
+        self.toasts.push(Toast { text, error, until: born + Duration::from_secs(secs), born, id });
     }
 
     // -------------------------------------------------------------- devices
@@ -609,6 +626,7 @@ impl App {
         self.arr = Default::default();
         self.piano = Default::default();
         self.wave = Default::default();
+        self.motion = Default::default();
         self.seek(0.0);
     }
     /// Do `a`, first offering to save when there are unsaved changes.
@@ -621,14 +639,14 @@ impl App {
             Action::New => self.load(Project::template(), None),
             Action::Demo => self.load(crate::demo::song(), None),
             Action::Open(None) if self.library => self.show_library = true,
-            Action::Open(None) => platform::pick(Want::Open, "HexaMusic project", &[io::PROJECT_EXT], false),
+            Action::Open(None) => platform::pick(Want::Open, "HexaMusic project", io::PROJECT_EXTS, false),
             Action::Open(Some(f)) => self.open_file(f),
             Action::Quit => self.quitting = true,
         }
     }
     /// Projects replace the current one; anything else is imported.
     fn open_file(&mut self, f: FileIn) {
-        if f.ext() != io::PROJECT_EXT {
+        if !io::PROJECT_EXTS.contains(&f.ext().as_str()) {
             return self.import(f, 0.0, None);
         }
         // Only a file from the program's own list, or a normal disk, is saved back in place.
@@ -674,7 +692,7 @@ impl App {
                     self.naming = Some(stem.unwrap_or_else(|| self.free_name()));
                     return false;
                 }
-                match platform::ask_save(&format!("{}.hexa", stem.unwrap_or("Untitled".into())), "HexaMusic project", io::PROJECT_EXT) {
+                match platform::ask_save(&format!("{}.{}", stem.unwrap_or("Untitled".into()), io::PROJECT_EXT), "HexaMusic project", io::PROJECT_EXT) {
                     Some(p) => p,
                     None => return false,
                 }
@@ -990,7 +1008,7 @@ impl App {
         let dir = Self::auto_dir();
         let _ = std::fs::create_dir_all(&dir);
         for f in std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.path()) {
-            if io::ext(&f) == io::PROJECT_EXT {
+            if io::ext(&f) == io::KEPT_EXT {
                 let free = std::fs::File::open(f.with_extension("lock")).map_or(true, |l| l.try_lock().is_ok());
                 if free {
                     self.recover = Some(f);
@@ -1003,7 +1021,7 @@ impl App {
         }
     }
     fn auto_path(&self) -> PathBuf {
-        Self::auto_dir().join(format!("{}.{}", std::process::id(), io::PROJECT_EXT))
+        Self::auto_dir().join(format!("{}.{}", std::process::id(), io::KEPT_EXT))
     }
     pub fn resolve_recovery(&mut self, open: bool) {
         if self.library {
@@ -1071,7 +1089,11 @@ impl App {
     }
     fn reopen(&mut self) {
         let s = self.set.session.clone();
-        if s.opening {
+        #[cfg(target_os = "android")]
+        let blame = !platform::CRASHED.load(Relaxed);
+        #[cfg(not(target_os = "android"))]
+        let blame = true;
+        if s.opening && blame {
             // It got no further than this last time, so do not insist.
             self.recover = Some(platform::SESSION.into());
             return;
@@ -1360,6 +1382,16 @@ impl App {
             for c in 0..2 {
                 old[c] = new[c].max(old[c] * (-dt * 6.0).exp());
             }
+            let hold = self.holds.entry(id).or_default();
+            for (h, l) in hold.iter_mut().zip(*old) {
+                h.1 += dt;
+                if h.1 > 0.8 {
+                    h.0 *= (-dt * 9.0).exp();
+                }
+                if l >= h.0 {
+                    *h = (l, 0.0);
+                }
+            }
             if id == MASTER {
                 self.peak = self.peak.max(new[0]).max(new[1]);
             }
@@ -1387,7 +1419,7 @@ impl App {
     }
 
     fn dropped(&mut self, f: FileIn, at: f64, track: Option<Id>) {
-        if f.ext() == io::PROJECT_EXT { self.request(Action::Open(Some(f))) } else { self.import(f, at, track) }
+        if io::PROJECT_EXTS.contains(&f.ext().as_str()) { self.request(Action::Open(Some(f))) } else { self.import(f, at, track) }
     }
 
     /// After drawing: record the edit and tell the engine.
@@ -1426,7 +1458,7 @@ impl App {
         if self.quitting {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        let live = self.playing() || self.rec.is_some() || !self.held.is_empty() || self.levels.values().any(|l| l[0] > 0.001 || l[1] > 0.001);
+        let live = self.playing() || self.rec.is_some() || !self.held.is_empty() || self.levels.values().any(|l| l[0] > 0.001 || l[1] > 0.001) || self.holds.values().flatten().any(|h| h.0 > 0.001);
         if live || self.frames < 40 || self.wait != Wait::No || !self.jobs.is_empty() || self.audition.is_some() {
             ctx.request_repaint_after(Duration::from_millis(12));
         } else {
@@ -1552,6 +1584,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         #[cfg(target_os = "android")]
         {
+            if self.frames == 30 {
+                platform::graphics_work();
+            }
             // Back: from a page to the song, from the song out of the program.
             if ui.input(|i| i.key_pressed(egui::Key::BrowserBack)) {
                 if self.show_editor { self.show_editor = false } else { platform::leave() }
@@ -1566,12 +1601,7 @@ impl eframe::App for App {
         #[cfg(not(target_os = "android"))]
         self.frame(ui);
     }
-    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     fn on_exit(&mut self) {
-        self.shutdown();
-    }
-    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.shutdown();
     }
 }

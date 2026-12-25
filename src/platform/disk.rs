@@ -35,11 +35,11 @@ fn library_dir() -> PathBuf {
 }
 pub fn library_path(name: &str) -> PathBuf {
     let _ = std::fs::create_dir_all(library_dir());
-    library_dir().join(format!("{name}.{}", io::PROJECT_EXT))
+    library_dir().join(format!("{name}.{}", io::KEPT_EXT))
 }
 /// Names of the projects kept by the program itself, for systems without a normal file dialog.
 pub fn library() -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(library_dir()).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| io::ext(p) == io::PROJECT_EXT).filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
+    let mut v: Vec<String> = std::fs::read_dir(library_dir()).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| io::ext(p) == io::KEPT_EXT).filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).collect();
     v.sort_by_key(|n| n.to_lowercase());
     v
 }

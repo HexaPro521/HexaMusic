@@ -1,6 +1,6 @@
 [package]
 name = "hexamusic-web"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 
@@ -9,7 +9,7 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 hexamusic = { path = "../.." }
-eframe = { version = "0.38.1", default-features = false, features = ["glow"] }
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu"] }
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement"] }

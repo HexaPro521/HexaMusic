@@ -64,7 +64,7 @@ pub struct Audio {
 
 /// Very small numbers are slow to compute with; treat them as zero.
 fn flush_denormals() {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
     unsafe {
         let mut csr = 0u32;
         std::arch::asm!("stmxcsr [{}]", in(reg) &mut csr, options(nostack));
@@ -77,6 +77,13 @@ fn flush_denormals() {
         std::arch::asm!("mrs {}, fpcr", out(reg) fpcr, options(nomem, nostack));
         fpcr |= 1 << 24;
         std::arch::asm!("msr fpcr, {}", in(reg) fpcr, options(nomem, nostack));
+    }
+    #[cfg(target_arch = "arm")]
+    unsafe {
+        let mut fpscr: u32;
+        std::arch::asm!("vmrs {}, fpscr", out(reg) fpscr, options(nomem, nostack));
+        fpscr |= 1 << 24;
+        std::arch::asm!("vmsr fpscr, {}", in(reg) fpscr, options(nomem, nostack));
     }
 }
 

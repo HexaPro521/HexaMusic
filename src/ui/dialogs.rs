@@ -1,7 +1,7 @@
 //! Window frame: menus, transport bar, panels, dialogs.
 
 use super::touch::{fit, window};
-use super::widgets::*;
+use super::{anim, widgets::*};
 use crate::app::{Action, App, GRIDS, Tab};
 use crate::io::Format;
 use crate::model::*;
@@ -20,8 +20,10 @@ impl App {
             crate::platform::set_title(&title);
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
+        anim::apply(&ctx, self.set.animations);
         self.adapt(&ctx, ui.available_size());
         let bar = egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::symmetric(8, 4));
+        hexa_ui::strip(ui, &hexa_ui::MUSIC);
         if self.compact {
             self.compact_frame(ui, bar);
             self.dialogs(&ctx);
@@ -30,9 +32,8 @@ impl App {
         egui::Panel::top("menu").frame(bar).show(ui, |ui| self.menu(ui));
         egui::Panel::top("transport").frame(bar.inner_margin(egui::Margin::symmetric(8, 6))).show(ui, |ui| self.transport(ui));
         egui::Panel::bottom("status").frame(bar.inner_margin(egui::Margin::symmetric(8, 3))).show(ui, |ui| self.status(ui));
-        if self.show_keys {
-            egui::Panel::bottom("keys").frame(bar).show(ui, |ui| self.play_surface(ui));
-        }
+        let mut keys = self.show_keys;
+        egui::Panel::bottom("keys").frame(bar).resizable(false).show_collapsible(ui, &mut keys, |ui| self.play_surface(ui));
         if self.touch {
             egui::Panel::bottom("edit").frame(bar).show(ui, |ui| self.edit_bar(ui));
         }
@@ -68,17 +69,17 @@ impl App {
         if self.audio.as_ref().is_some_and(|a| a.is_capturing()) || self.audio_error.is_some() || !self.jobs.is_empty() {
             egui::Panel::bottom("status").frame(bar).show(ui, |ui| self.status(ui));
         }
-        if self.show_keys {
-            egui::Panel::bottom("keys").frame(bar).show(ui, |ui| self.play_surface(ui));
-        }
+        let mut keys = self.show_keys;
+        egui::Panel::bottom("keys").frame(bar).resizable(false).show_collapsible(ui, &mut keys, |ui| self.play_surface(ui));
         let editing = !self.show_editor || self.tab == Tab::Clip;
         if editing && !(low && self.show_keys) {
             egui::Panel::bottom("edit").frame(bar).show(ui, |ui| self.edit_bar(ui));
         }
+        let at = if self.show_editor { 1 + self.tab as i32 } else { 0 };
         if self.show_editor {
-            egui::CentralPanel::default().frame(bar).show(ui, |ui| self.editor(ui));
+            egui::CentralPanel::default().frame(bar).show(ui, |ui| anim::page(ui, "phone", at, |ui| self.editor(ui)));
         } else {
-            egui::CentralPanel::no_frame().show(ui, |ui| self.arrange(ui));
+            egui::CentralPanel::no_frame().show(ui, |ui| anim::page(ui, "phone", at, |ui| self.arrange(ui)));
         }
     }
 
@@ -186,10 +187,11 @@ impl App {
             });
             ui.menu_button("Options", |ui| {
                 ui.set_min_width(200.0);
-                if ui.button("Audio and MIDI devices...").clicked() {
+                if ui.button("Devices...").clicked() {
                     self.show_settings = true;
                 }
                 ui.checkbox(&mut self.set.count_in, "Count in one bar before recording");
+                ui.checkbox(&mut self.set.animations, "Animations");
                 if ui.button("Stop all sound").clicked() {
                     self.stop();
                     if let Some(a) = &mut self.audio {
@@ -212,23 +214,26 @@ impl App {
                 ui.menu_button("Menu", |ui| self.menus(ui));
             }
             let (playing, recording) = (self.playing(), self.rec.is_some());
-            if icon_button(ui, Icon::Start, false, TEXT, "Go to start (Home)").clicked() {
+            let turn = std::f64::consts::PI * self.beat() / self.p.beat_len();
+            let beat = |on: bool, rest: f32, by: f64| if on && anim::on(ui.ctx()) { (turn * by).cos() as f32 } else { rest };
+            let (pulse, swing) = (beat(playing && recording, 1.0, 2.0) * 0.5 + 0.5, beat(playing, 1.0, 1.0));
+            if icon_button(ui, Icon::Start, false, TEXT, 0.0, "Go to start (Home)").clicked() {
                 self.seek(0.0);
             }
-            if icon_button(ui, Icon::Stop, false, TEXT, "Stop").clicked() {
+            if icon_button(ui, Icon::Stop, false, TEXT, 0.0, "Stop").clicked() {
                 self.stop_button();
             }
-            let (i, tip) = if playing { (Icon::Pause, "Pause (Space)") } else { (Icon::Play, "Play (Space)") };
-            if icon_button(ui, i, playing && !recording, GREEN, tip).clicked() {
+            let tip = if playing { "Pause (Space)" } else { "Play (Space)" };
+            if icon_button(ui, Icon::Play, playing && !recording, GREEN, playing as u8 as f32, tip).clicked() {
                 self.play_pause();
             }
-            if icon_button(ui, Icon::Record, recording, RED, "Record onto armed tracks (R)").clicked() {
+            if icon_button(ui, Icon::Record, recording, RED, pulse, "Record onto armed tracks (R)").clicked() {
                 self.record();
             }
-            if icon_button(ui, Icon::Loop, self.p.loop_on, ACCENT, "Loop (L)").clicked() {
+            if icon_button(ui, Icon::Loop, self.p.loop_on, ACCENT, 0.0, "Loop (L)").clicked() {
                 self.p.loop_on = !self.p.loop_on;
             }
-            if icon_button(ui, Icon::Metronome, self.metronome(), BLUE, "Metronome (M)").clicked() {
+            if icon_button(ui, Icon::Metronome, self.metronome(), BLUE, if self.metronome() { swing } else { 1.0 }, "Metronome (M)").clicked() {
                 self.shared.metronome.fetch_xor(true, Relaxed);
             }
             ui.add_space(4.0);
@@ -243,6 +248,10 @@ impl App {
             let beat = ((b - n * bar) / unit + 1e-9).floor();
             let tick = ((b - n * bar - beat * unit) / unit * 100.0).max(0.0) as i32;
             let c = if recording { RED } else { ACCENT };
+            // The counter flashes on each beat, more on the first of a bar.
+            let since = (b / unit).fract() * unit * 60.0 / self.p.bpm;
+            let flash = if playing && anim::on(ui.ctx()) { (-since * 9.0).exp() as f32 * if beat == 0.0 { 0.75 } else { 0.35 } } else { 0.0 };
+            let c = mix(c, Color32::WHITE, flash);
             p.text(r.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, format!("{:>3}.{}.{:02}", n as i64 + 1, beat as i64 + 1, tick), egui::FontId::monospace(17.0), c);
             let s = b * 60.0 / self.p.bpm;
             p.text(r.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, format!("{}:{:04.1}", (s / 60.0) as i64, s % 60.0), egui::FontId::monospace(12.0), DIM);
@@ -280,7 +289,7 @@ impl App {
             let end = if self.compact { egui::Layout::left_to_right(egui::Align::Center) } else { egui::Layout::right_to_left(egui::Align::Center) };
             ui.with_layout(end, |ui| {
                 let (r, m) = ui.allocate_exact_size(vec2(if self.compact { 80.0 } else { ui.available_width().clamp(60.0, 150.0) }, 14.0), Sense::click());
-                meter(ui.painter(), r, self.levels.get(&MASTER).copied().unwrap_or_default(), false);
+                meter(ui.painter(), r, self.levels.get(&MASTER).copied().unwrap_or_default(), self.holds.get(&MASTER).copied().unwrap_or_default(), false);
                 if m.on_hover_text(format!("Master level. Highest peak {}. Click to reset.", db_text(gain_to_db(self.peak)))).clicked() {
                     self.peak = 0.0;
                 }
@@ -299,7 +308,11 @@ impl App {
     fn editor_tabs(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (t, n, tip) in [(Tab::Clip, "Clip editor", "F2"), (Tab::Devices, "Instrument & effects", "F3"), (Tab::Mixer, "Mixer", "F4")] {
-                if ui.selectable_label(self.tab == t, n).on_hover_text(tip).clicked() {
+                let r = ui.selectable_label(self.tab == t, n).on_hover_text(tip);
+                if self.tab == t {
+                    anim::underline(ui, "tab", r.rect);
+                }
+                if r.clicked() {
                     self.tab = t;
                 }
             }
@@ -316,7 +329,14 @@ impl App {
     fn editor(&mut self, ui: &mut Ui) {
         if !self.compact {
             self.editor_tabs(ui);
+            anim::page(ui, "editor", self.tab as i32, |ui| self.editor_page(ui));
+        } else {
+            self.editor_page(ui);
         }
+        // Claim what is left so the panel keeps its size.
+        ui.expand_to_include_rect(ui.max_rect());
+    }
+    fn editor_page(&mut self, ui: &mut Ui) {
         match self.tab {
             Tab::Clip => match self.open_clip.and_then(|c| self.p.clip(c)).map(|c| (c.1.id, c.1.is_midi())) {
                 Some((id, true)) => self.piano(ui, id),
@@ -329,8 +349,6 @@ impl App {
             Tab::Devices => self.devices(ui),
             Tab::Mixer => self.mixer(ui),
         }
-        // Claim what is left so the panel keeps its size.
-        ui.expand_to_include_rect(ui.max_rect());
     }
 
     fn status(&mut self, ui: &mut Ui) {
@@ -385,9 +403,14 @@ impl App {
         // On phones the buttons in use are at the bottom.
         let (corner, dir) = if self.compact { (Align2::RIGHT_TOP, 1.0) } else { (Align2::RIGHT_BOTTOM, -1.0) };
         let mut y = if self.compact { 58.0 + self.top_inset(ctx) } else { -34.0 };
-        for (i, t) in self.toasts.iter().enumerate() {
+        for t in &self.toasts {
             let c = if t.error { RED } else { GREEN };
-            let r = egui::Area::new(egui::Id::unique(("toast", i))).anchor(corner, vec2(-14.0, y)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
+            let id = egui::Id::unique(("toast", t.id));
+            let now = web_time::Instant::now();
+            let here = anim::toast(ctx, (now - t.born).as_secs_f32(), t.until.saturating_duration_since(now).as_secs_f32());
+            let at = vec2(-14.0 + 40.0 * (1.0 - here), anim::ease(ctx, id.with("y"), y, 16.0));
+            let r = egui::Area::new(id).fade_in(false).constrain(false).anchor(corner, at).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
+                ui.multiply_opacity(here);
                 egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0, c)).corner_radius(5.0).inner_margin(10.0).show(ui, |ui| {
                     ui.set_max_width(440.0);
                     ui.label(&t.text);
@@ -404,7 +427,7 @@ impl App {
                 ui.label("This project has changes that are not saved.");
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Save").clicked() {
+                    if hexa_ui::primary(ui, &hexa_ui::MUSIC, "Save").clicked() {
                         done = self.save_then(a.clone());
                         self.confirm = None;
                     }
@@ -497,7 +520,7 @@ impl App {
             ui.checkbox(&mut e.normalize, "Normalize to -0.3 dB");
             ui.checkbox(&mut e.stems, "One file per track (stems)");
             ui.add_space(8.0);
-            go = ui.button("Export...").clicked();
+            go = hexa_ui::primary(ui, &hexa_ui::MUSIC, "Export...").clicked();
         }));
         self.show_export = open && !go;
         if go {
@@ -515,7 +538,7 @@ impl App {
         let mut open = true;
         let mut rescan = false;
         let wide = (ctx.content_rect().width() - 200.0).clamp(120.0, 300.0);
-        window(ctx, "Audio and MIDI devices").open(&mut open).show(ctx, |ui| fit(ui, |ui| {
+        window(ctx, "Devices").open(&mut open).show(ctx, |ui| fit(ui, |ui| {
             let s = &mut self.set;
             let device = |ui: &mut Ui, id: &str, v: &mut Option<String>, list: &[String]| {
                 let name = v.clone().unwrap_or(crate::platform::DEFAULT_DEVICE.into());
@@ -557,6 +580,12 @@ impl App {
                     }
                 });
                 ui.end_row();
+                ui.label("Graphics");
+                ui.allocate_ui(vec2(wide, 0.0), |ui| {
+                    ui.set_max_width(wide);
+                    ui.add(egui::Label::new(RichText::new(&self.gpu).color(DIM)).wrap());
+                });
+                ui.end_row();
             });
             ui.add_space(6.0);
             rescan = ui.button("Look for devices again").clicked();
@@ -585,21 +614,24 @@ impl App {
 enum Icon {
     Start,
     Stop,
+    /// Pause while playing.
     Play,
-    Pause,
     Record,
     Loop,
     Metronome,
 }
 
-fn icon_button(ui: &mut Ui, icon: Icon, on: bool, color: Color32, tip: &str) -> egui::Response {
+/// `life` moves the icon: Play turns into Pause from 0 to 1, Record pulses, the needle swings from -1 to 1.
+fn icon_button(ui: &mut Ui, icon: Icon, on: bool, color: Color32, life: f32, tip: &str) -> egui::Response {
     let (r, s) = ui.allocate_exact_size(vec2(36.0, 32.0), Sense::click());
     s.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
     let p = ui.painter();
-    let fill = if on { mix(PANEL2, color, 0.35) } else if s.hovered() { LINE } else { PANEL2 };
-    p.rect_filled(r, 4.0, fill);
-    let c = r.center();
-    let ink = if on { color } else { TEXT };
+    let ease = |k: &str, v: f32| anim::ease(ui.ctx(), s.id.with(k), v, 22.0);
+    let (lit, hot) = (ease("on", on as u8 as f32), ease("hot", s.hovered() as u8 as f32));
+    let press = ease("press", s.is_pointer_button_down_on() as u8 as f32);
+    p.rect_filled(r.shrink(press * 2.0), 4.0, mix(mix(PANEL2, LINE, hot), mix(PANEL2, color, 0.35), lit));
+    let c = r.center() + vec2(0.0, press);
+    let ink = mix(TEXT, color, lit);
     let tri = |a: egui::Pos2, w: f32, h: f32| egui::Shape::convex_polygon(vec![a + vec2(0.0, -h), a + vec2(w, 0.0), a + vec2(0.0, h)], ink, Stroke::NONE);
     match icon {
         Icon::Start => {
@@ -610,14 +642,21 @@ fn icon_button(ui: &mut Ui, icon: Icon, on: bool, color: Color32, tip: &str) -> 
             p.rect_filled(Rect::from_center_size(c, vec2(12.0, 12.0)), 1.0, ink);
         }
         Icon::Play => {
-            p.add(tri(c - vec2(5.0, 0.0), 12.0, 7.5));
-        }
-        Icon::Pause => {
-            for x in [-4.0, 4.0] {
-                p.rect_filled(Rect::from_center_size(c + vec2(x, 0.0), vec2(4.0, 13.0)), 0.5, ink);
+            let t = ease("play", life);
+            if t <= 0.0 {
+                p.add(tri(c - vec2(5.0, 0.0), 12.0, 7.5));
+            } else {
+                // Each half of the triangle becomes a bar.
+                for (play, pause) in [([-5.0, 7.5, 1.0, 3.75], [-6.0, 6.5, -2.0, 6.5]), ([1.0, 3.75, 7.0, 0.1], [2.0, 6.5, 6.0, 6.5])] {
+                    let [l, a, r, b] = std::array::from_fn(|i| egui::lerp(play[i]..=pause[i], t));
+                    p.add(egui::Shape::convex_polygon(vec![c + vec2(l, -a), c + vec2(r, -b), c + vec2(r, b), c + vec2(l, a)], ink, Stroke::NONE));
+                }
             }
         }
         Icon::Record => {
+            if lit > 0.0 {
+                p.circle_filled(c, 6.5 + 5.0 * life, RED.gamma_multiply(0.35 * lit * (1.0 - 0.6 * life)));
+            }
             p.circle_filled(c, 6.5, RED);
         }
         Icon::Loop => {
@@ -627,7 +666,7 @@ fn icon_button(ui: &mut Ui, icon: Icon, on: bool, color: Color32, tip: &str) -> 
         Icon::Metronome => {
             let (a, b) = (c + vec2(-6.5, 7.0), c + vec2(6.5, 7.0));
             p.add(egui::Shape::closed_line(vec![a, c + vec2(-3.0, -7.5), c + vec2(3.0, -7.5), b], Stroke::new(1.5, ink)));
-            p.line_segment([c + vec2(0.0, 4.0), c + vec2(6.0, -6.0)], Stroke::new(1.5, ink));
+            p.line_segment([c + vec2(0.0, 4.0), c + vec2(6.0 * ease("swing", life), -6.0)], Stroke::new(1.5, ink));
         }
     }
     s.on_hover_text(tip)

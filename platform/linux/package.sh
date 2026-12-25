@@ -4,9 +4,18 @@
 set -eu
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-case $(uname -m) in x86_64) arch=x64 deb=amd64 ;; aarch64) arch=arm64 deb=arm64 ;; *) arch=$(uname -m) deb=$arch ;; esac
-cargo build --release
-bin="${CARGO_TARGET_DIR:-target}/release/hexamusic"
+# TARGET=i686-unknown-linux-gnu (or another Rust target) packages for a different processor.
+# That needs a C compiler and ALSA for it; see CARGO_TARGET_..._LINKER, CC_... and PKG_CONFIG_LIBDIR.
+target=${TARGET:-}
+case ${target:-$(uname -m)} in
+    x86_64*) arch=x64 deb=amd64 ;;
+    aarch64*) arch=arm64 deb=arm64 ;;
+    i?86*) arch=x86 deb=i386 ;;
+    armv7*) arch=armv7 deb=armhf ;;
+    *) arch=$(uname -m) deb=$arch ;;
+esac
+cargo build --release ${target:+--target "$target"}
+bin="${CARGO_TARGET_DIR:-target}/${target:+$target/}release/hexamusic"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p dist
@@ -21,6 +30,7 @@ tar -C "$work" --owner=0 --group=0 -czf "dist/HexaMusic-$version-linux-$arch.tar
 root="$work/deb"
 install -Dm755 "$bin" "$root/usr/bin/hexamusic"
 install -Dm644 platform/linux/hexamusic.desktop "$root/usr/share/applications/hexamusic.desktop"
+install -Dm644 "vendor/hexa-ui/mime/hexamusic.xml" "$root/usr/share/mime/packages/hexamusic.xml"
 install -Dm644 "$dir/hexamusic.png" "$root/usr/share/icons/hicolor/256x256/apps/hexamusic.png"
 mkdir "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<END

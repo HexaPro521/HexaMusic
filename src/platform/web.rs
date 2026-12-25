@@ -211,7 +211,7 @@ pub fn fetch_session() {
 }
 /// Names in browser storage look like paths, so the rest of the program need not care.
 pub fn library_path(name: &str) -> PathBuf {
-    format!("projects/{name}.{}", io::PROJECT_EXT).into()
+    format!("projects/{name}.{}", io::KEPT_EXT).into()
 }
 pub fn library() -> Vec<String> {
     let mut v: Vec<String> = js_keys().iter().filter_map(|k| Some(k.strip_prefix("projects/")?.strip_suffix(".hexa")?.to_string())).collect();

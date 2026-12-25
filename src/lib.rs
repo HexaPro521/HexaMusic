@@ -23,6 +23,8 @@ pub mod audio;
 #[path = "audio_web.rs"]
 pub mod audio;
 #[cfg(feature = "app")]
+pub mod gpu;
+#[cfg(feature = "app")]
 pub mod platform;
 #[cfg(feature = "app")]
 pub mod ui;

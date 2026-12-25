@@ -1,6 +1,6 @@
 //! Piano roll.
 
-use super::widgets::*;
+use super::{anim, widgets::*};
 use crate::app::{App, Drag, Focus, fit_clip};
 use crate::dsp::drum_for;
 use crate::edit;
@@ -36,10 +36,11 @@ pub struct View {
     pressed: Option<u8>,
     pinched: bool,
     panning: bool,
+    glide: anim::Glide,
 }
 impl Default for View {
     fn default() -> Self {
-        Self { ppb: 60.0, x: 0.0, top: 84.0, key_h: 14.0, draw: true, drag: None, framed: false, area: Rect::NOTHING, grabbed: 0, note_len: 0.5, scale: 0, root: 0, pressed: None, pinched: false, panning: false }
+        Self { ppb: 60.0, x: 0.0, top: 84.0, key_h: 14.0, draw: true, drag: None, framed: false, area: Rect::NOTHING, grabbed: 0, note_len: 0.5, scale: 0, root: 0, pressed: None, pinched: false, panning: false, glide: Default::default() }
     }
 }
 
@@ -153,25 +154,27 @@ impl App {
         let rows = area.height() / v.key_h;
         v.top = v.top.clamp(rows.min(127.0), 127.0);
         let play = self.beat() - start;
+        let mut to = None;
         if self.follow && self.playing() && self.piano.drag.is_none() && play >= 0.0 && play < len {
             let view = area.width() as f64 / self.piano.ppb;
             if play < self.piano.x || play > self.piano.x + view * 0.95 {
-                self.piano.x = (play - view * 0.05).max(0.0);
+                to = Some((play - view * 0.05).max(0.0));
             }
         }
+        self.piano.glide.step(ui.ctx(), &mut self.piano.x, to, self.piano.ppb);
         self.piano.area = area;
         let g = Geo { area, ppb: self.piano.ppb, x: self.piano.x, top: self.piano.top, h: self.piano.key_h };
 
         // Background rows.
         let p = ui.painter_at(area);
-        p.rect_filled(area, 0.0, Color32::from_rgb(29, 32, 39));
+        p.rect_filled(area, 0.0, Color32::from_rgb(32, 32, 34));
         let scale = SCALES[self.piano.scale].1;
         for pitch in g.pitch(area.bottom()).max(0)..=g.pitch(area.top()).min(127) {
             let pc = pitch as usize % 12;
             let dark = if drums { pitch % 2 == 0 } else if scale.is_empty() { is_black(pitch as u8) } else { !scale.contains(&(((pc + 12 - self.piano.root) % 12) as u8)) };
             let r = Rect::from_min_size(pos2(area.left(), g.y(pitch as f32)), vec2(area.width(), g.h));
             if dark {
-                p.rect_filled(r, 0.0, Color32::from_rgb(23, 25, 31));
+                p.rect_filled(r, 0.0, Color32::from_rgb(25, 25, 27));
             }
             if pc == 0 && !drums {
                 p.hline(area.x_range(), r.bottom(), Stroke::new(1.0, LINE));
@@ -192,20 +195,43 @@ impl App {
             self.velocity(ui, vel, g, clip, color);
         }
 
+        // How brightly each key is lit by what is playing.
+        let mut lit = [0.0f32; 128];
+        for (k, _) in self.held.iter().filter(|h| h.1.contains(&track)) {
+            lit[*k as usize & 127] = 1.0;
+        }
         if let Some((_, c)) = self.p.clip(clip) {
+            let mut stage = std::mem::take(&mut self.motion.notes);
+            stage.start(ui.ctx(), clip);
+            let moving = anim::on(ui.ctx());
             for n in c.notes() {
-                let r = g.note(n);
+                let pose = stage.place(n.id, n.pitch as u64, n.start, n.len, n.pitch as f32, color, 1.0);
+                let glow = if self.playing() { anim::glow(moving, play, n.start, n.len, 60.0 / self.p.bpm) } else { 0.0 };
+                let key = &mut lit[n.pitch as usize & 127];
+                *key = key.max(glow);
+                let r = g.note(n).translate(vec2((pose.dx * g.ppb) as f32, -pose.dy * g.h));
                 if !r.intersects(area) {
                     continue;
                 }
+                let r = r.shrink2(vec2(0.0, g.h * 0.35 * (1.0 - pose.size)));
+                let mut p = p.clone();
+                p.multiply_opacity(pose.size);
                 let sel = self.notes.contains(&n.id);
-                let on = self.playing() && play >= n.start && play < n.start + n.len;
-                let fill = if sel { ACCENT } else { mix(Color32::from_rgb(52, 56, 66), color, 0.35 + n.vel * 0.65) };
-                p.rect(r.shrink(0.5), 2.0, if on { mix(fill, Color32::WHITE, 0.5) } else { fill }, Stroke::new(1.0, Color32::from_black_alpha(140)), StrokeKind::Inside);
+                let fill = if sel { ACCENT } else { mix(Color32::from_rgb(56, 56, 58), color, 0.35 + n.vel * 0.65) };
+                if glow > 0.0 && moving {
+                    p.rect_filled(r.expand(4.0 * glow), 5.0, color.gamma_multiply(0.35 * glow));
+                }
+                p.rect(r.shrink(0.5), 2.0, mix(fill, Color32::WHITE, 0.65 * glow), Stroke::new(1.0, Color32::from_black_alpha(140)), StrokeKind::Inside);
                 if g.h >= 12.0 && r.width() > 26.0 && !drums {
-                    text(&p, r.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, pitch_name(n.pitch), 9.5, Color32::from_rgb(18, 20, 25));
+                    text(&p, r.left_center() + vec2(3.0, 0.0), Align2::LEFT_CENTER, pitch_name(n.pitch), 9.5, Color32::from_rgb(20, 20, 22));
                 }
             }
+            stage.finish(ui.ctx());
+            for v in &stage.ghosts {
+                let r = Rect::from_x_y_ranges(g.px(v.x)..=g.px(v.x + v.len), g.y(v.y)..=g.y(v.y) + g.h);
+                p.rect_filled(r.shrink2(vec2(0.0, g.h * 0.35 * (1.0 - v.left))), 2.0, v.color.gamma_multiply(0.6 * v.left));
+            }
+            self.motion.notes = stage;
         }
         if let Some(d) = &self.piano.drag
             && matches!(d.kind, Kind::Marquee)
@@ -214,7 +240,9 @@ impl App {
             p.rect(Rect::from_two_pos(d.from, at), 0.0, ACCENT.gamma_multiply(0.1), Stroke::new(1.0, ACCENT), StrokeKind::Middle);
         }
         if (0.0..=len).contains(&play) {
-            ui.painter_at(area.union(vel)).vline(g.px(play), area.top()..=vel.bottom(), Stroke::new(1.5, TEXT));
+            let both = ui.painter_at(area.union(vel));
+            anim::trail(&both, g.px(play), (area.top()..=vel.bottom()).into(), TEXT, anim::ease_on(ui.ctx(), ui.scope_id().with("trail"), self.playing()));
+            both.vline(g.px(play), area.top()..=vel.bottom(), Stroke::new(1.5, TEXT));
         }
 
         // Ruler: click to move the playhead.
@@ -229,7 +257,7 @@ impl App {
         {
             self.seek(self.snap(start + g.beat(at.x)));
         }
-        self.keyboard(ui, Rect::from_min_max(pos2(full.left(), area.top()), area.left_bottom()), g, track, drums);
+        self.keyboard(ui, Rect::from_min_max(pos2(full.left(), area.top()), area.left_bottom()), g, track, drums, (&lit, color));
         let bar = Rect::from_min_max(pos2(area.left(), vel.bottom()), full.max);
         let view = area.width() as f64 / g.ppb;
         hscroll(ui, bar, "piano-scroll", &mut self.piano.x, view, len + view * 0.25);
@@ -238,7 +266,7 @@ impl App {
         }
     }
 
-    fn keyboard(&mut self, ui: &mut Ui, r: Rect, g: Geo, track: Id, drums: bool) {
+    fn keyboard(&mut self, ui: &mut Ui, r: Rect, g: Geo, track: Id, drums: bool, (lit, color): (&[f32; 128], Color32)) {
         let p = ui.painter_at(r);
         p.rect_filled(r, 0.0, PANEL2);
         let hover = ui.input(|i| i.pointer.hover_pos()).filter(|h| r.union(g.area).contains(*h)).map(|h| g.pitch(h.y));
@@ -247,23 +275,21 @@ impl App {
             let hot = hover == Some(pitch) || self.piano.pressed == Some(pitch as u8);
             if drums {
                 let name = drum_for(pitch as u8).map_or("", |d| d.1);
-                if hot {
-                    p.rect_filled(k, 0.0, LINE);
-                }
+                p.rect_filled(k, 0.0, mix(if hot { LINE } else { PANEL2 }, color, lit[pitch as usize] * 0.7));
                 text(&p, k.left_center() + vec2(6.0, 0.0), Align2::LEFT_CENTER, name, 10.5, TEXT);
             } else {
                 let black = is_black(pitch as u8);
                 let white = Color32::from_rgb(214, 218, 226);
-                p.rect_filled(k, 0.0, if hot && !black { ACCENT } else { white });
+                p.rect_filled(k, 0.0, if black { white } else { mix(if hot { ACCENT } else { white }, color, lit[pitch as usize]) });
                 if black {
                     let short = Rect::from_min_size(k.min, vec2(k.width() * 0.6, k.height()));
-                    p.rect_filled(short, 1.0, if hot { ACCENT } else { Color32::from_rgb(28, 30, 37) });
+                    p.rect_filled(short, 1.0, mix(if hot { ACCENT } else { Color32::from_rgb(30, 30, 32) }, color, lit[pitch as usize]));
                     p.hline(short.right()..=k.right(), k.center().y, Stroke::new(1.0, DIM));
                 } else if matches!(pitch % 12, 0 | 5) {
                     p.hline(k.x_range(), k.bottom(), Stroke::new(1.0, DIM));
                 }
                 if pitch % 12 == 0 || hot {
-                    let ink = Color32::from_rgb(30, 32, 38);
+                    let ink = Color32::from_rgb(32, 32, 34);
                     text(&p, k.right_center() - vec2(5.0, 0.0), Align2::RIGHT_CENTER, pitch_name(pitch as u8), 9.5, ink);
                 }
             }
@@ -286,7 +312,7 @@ impl App {
 
     fn velocity(&mut self, ui: &mut Ui, r: Rect, g: Geo, clip: Id, color: Color32) {
         let p = ui.painter_at(r);
-        p.rect_filled(r, 0.0, Color32::from_rgb(22, 24, 29));
+        p.rect_filled(r, 0.0, Color32::from_rgb(24, 24, 26));
         p.hline(r.x_range(), r.top(), Stroke::new(1.0, LINE));
         let s = ui.interact(r, ui.scope_id().with("vel"), Sense::click_and_drag());
         let value = |y: f32| ((r.bottom() - 4.0 - y) / (r.height() - 10.0)).clamp(0.01, 1.0);

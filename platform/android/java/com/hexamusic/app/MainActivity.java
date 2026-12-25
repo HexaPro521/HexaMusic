@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Insets;
+import android.graphics.PixelFormat;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
 import android.media.midi.MidiManager;
@@ -52,6 +53,7 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle state) {
         delete(new File(getCacheDir(), "import"));
         super.onCreate(state);
+        getWindow().setFormat(PixelFormat.RGBA_8888); // NativeActivity asks for 16-bit colour
         View root = getWindow().getDecorView();
         root.setOnApplyWindowInsetsListener((v, w) -> {
             int[] i;

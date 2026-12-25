@@ -1,6 +1,6 @@
 //! Controls for fingers: edit bar, page tabs, playable keyboard, project list.
 
-use super::widgets::*;
+use super::{anim, widgets::*};
 use crate::app::{Action, App, Focus, Tab};
 use crate::dsp::drum_for;
 use crate::io::{self, FileIn};
@@ -12,13 +12,7 @@ use egui::{Align2, Color32, Key, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 impl App {
     /// Bigger targets when fingers are used. Called whenever that changes.
     pub(crate) fn touch_style(&self, ctx: &egui::Context) {
-        let t = self.touch;
-        ctx.all_styles_mut(|s| {
-            s.spacing.button_padding = if t { vec2(10.0, 6.0) } else { vec2(7.0, 3.0) };
-            s.spacing.interact_size.y = if t { 30.0 } else { 18.0 };
-            s.spacing.item_spacing = if t { vec2(7.0, 6.0) } else { vec2(6.0, 5.0) };
-            s.spacing.icon_width = if t { 20.0 } else { 14.0 };
-        });
+        hexa_ui::touch(ctx, self.touch);
     }
 
     /// What the keyboard and right mouse button do elsewhere.
@@ -60,6 +54,7 @@ impl App {
 
     pub(crate) fn page_tabs(&mut self, ui: &mut Ui) {
         ui.spacing_mut().button_padding.x = 2.0;
+        let mut chosen = Rect::NOTHING;
         ui.columns(5, |c| {
             // Beside the pages because it works with each of them.
             let keys = &mut c[4];
@@ -73,12 +68,19 @@ impl App {
                 let on = if self.show_editor { Some(self.tab) == tab } else { tab.is_none() };
                 let size = vec2(ui.available_width(), 32.0);
                 let text = RichText::new(name).strong().color(if on { ACCENT } else { DIM });
-                if ui.add_sized(size, egui::Button::selectable(on, text)).clicked() {
+                let r = ui.add_sized(size, egui::Button::selectable(on, text));
+                if on {
+                    chosen = r.rect;
+                }
+                if r.clicked() {
                     self.show_editor = tab.is_some();
                     self.tab = tab.unwrap_or(self.tab);
                 }
             }
         });
+        if chosen.is_positive() {
+            anim::underline(ui, "page", chosen);
+        }
     }
 
     /// Piano keys or drum pads that play the selected track, with as many fingers as you like.
@@ -185,14 +187,16 @@ impl App {
         for (k, r, name) in &keys {
             let on = new.contains(k);
             let black = !drums && matches!(k % 12, 1 | 3 | 6 | 8 | 10);
-            let c = match (on, drums, black) {
-                (true, ..) => ACCENT,
-                (_, true, _) => Color32::from_rgb(58, 64, 78),
-                (_, _, true) => Color32::from_rgb(28, 30, 37),
+            let c = match (drums, black) {
+                (true, _) => Color32::from_rgb(64, 64, 66),
+                (_, true) => Color32::from_rgb(30, 30, 32),
                 _ => Color32::from_rgb(214, 218, 226),
             };
+            // Lights up at once and fades when let go.
+            let lit = anim::follow(ui.ctx(), ui.scope_id().with(("key", *k)), on as u8 as f32, 9.0, on);
+            let c = mix(c, ACCENT, lit);
             p.rect(*r, 3.0, c, Stroke::new(1.0, BG), egui::StrokeKind::Inside);
-            let ink = if drums && !on { TEXT } else { Color32::from_rgb(30, 32, 38) };
+            let ink = if drums && !on { TEXT } else { Color32::from_rgb(32, 32, 34) };
             let (at, a) = if drums { (r.center(), Align2::CENTER_CENTER) } else { (r.center_bottom() - vec2(0.0, 5.0), Align2::CENTER_BOTTOM) };
             text(&p.with_clip_rect(r.intersect(area)), at, a, name, 11.0, ink);
         }
@@ -221,7 +225,7 @@ impl App {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Save").clicked() || (e.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+                    if hexa_ui::primary(ui, &hexa_ui::MUSIC, "Save").clicked() || (e.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                         answer = Some(true);
                     }
                     if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -280,7 +284,7 @@ impl App {
             });
             ui.separator();
             if ui.button("Open a project file...").clicked() {
-                platform::pick(Want::Open, "HexaMusic project", &[io::PROJECT_EXT], false);
+                platform::pick(Want::Open, "HexaMusic project", io::PROJECT_EXTS, false);
                 self.show_library = false;
             }
         });

@@ -43,6 +43,36 @@ fn call(op: &str, a: &str, b: &str, n: i32) {
     }
 }
 
+fn vulkan_mark() -> PathBuf {
+    io::data_dir().join("vulkan-trial")
+}
+/// Vulkan drivers of some phones crash. A trial that never reached `graphics_work`
+/// ended that way, and OpenGL is used until the next version of the program.
+pub fn try_vulkan() -> bool {
+    let version = env!("CARGO_PKG_VERSION");
+    let off = format!("{version} off");
+    match std::fs::read_to_string(vulkan_mark()) {
+        Ok(v) if v == off => return false,
+        Ok(v) if v == version => {
+            CRASHED.store(true, Relaxed);
+            let _ = std::fs::write(vulkan_mark(), off);
+            return false;
+        }
+        _ => {}
+    }
+    let _ = std::fs::write(vulkan_mark(), version);
+    TRIAL.store(true, Relaxed);
+    true
+}
+pub fn graphics_work() {
+    if TRIAL.swap(false, Relaxed) {
+        let _ = std::fs::remove_file(vulkan_mark());
+    }
+}
+static TRIAL: AtomicBool = AtomicBool::new(false);
+/// The last start ended in the graphics driver, so the project was not to blame.
+pub static CRASHED: AtomicBool = AtomicBool::new(false);
+
 /// Go to the background, as with the home button.
 pub fn leave() {
     call("leave", "", "", 0);
@@ -78,6 +108,7 @@ pub extern "system" fn Java_com_hexamusic_app_MainActivity_event<'a>(mut env: En
             HIDDEN.store(n == 1, Relaxed);
             if n == 1 {
                 store_latest();
+                graphics_work();
                 emit(Event::Hidden);
             }
         }

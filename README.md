@@ -41,8 +41,33 @@ Nothing is sent anywhere: songs stay in the visitor's browser. After the first v
 
     .\build-android.ps1 -Install   # writes dist\HexaMusic.apk and installs it on a connected phone
 
-Or copy the APK to a phone and open it. Android 8 or newer; ARM and x86-64.
+Or copy the APK to a phone and open it. Android 8 or newer; 32- and 64-bit, ARM and Intel.
 It is signed with this computer's debug key. Google Play wants your own key and an app bundle (AAB), which the script does not make.
+
+## 32-bit devices
+
+- **Windows**: `cargo build --release --target i686-pc-windows-msvc` (once: `rustup target add i686-pc-windows-msvc`).
+  Needs Windows 10 and a processor with SSE2.
+- **Linux**: `TARGET=i686-unknown-linux-gnu` (PC) or `TARGET=armv7-unknown-linux-gnueabihf` (such as a Raspberry Pi 2 or newer
+  with a 32-bit system) before `sh platform/linux/package.sh`; the script says what else that needs.
+- **Android**: one APK holds all of them.
+- **Website**: runs in 32-bit browsers as it is.
+- **macOS**: 11 and newer exist only in 64-bit.
+
+A 32-bit program can use 2 to 4 GB of memory however much the device has, so very long audio projects need a 64-bit one.
+
+## Graphics
+
+The interface is drawn with Vulkan or DirectX 12 on Windows, Metal on macOS, Vulkan on Linux and Android, and WebGPU in
+browsers that have it. Where that is missing, OpenGL (WebGL in browsers) takes over. **Options > Devices** shows what is in use.
+To choose by hand on a computer, set `WGPU_BACKEND` to `vulkan`, `dx12`, `metal` or `gl` before starting; on the website, add `?webgl`
+to the address. If Vulkan crashes while the Android app starts, the app uses OpenGL from the next start until it is updated.
+The sound engine runs on the processor and does not depend on any of this.
+
+## Animations
+
+Moved, new and deleted clips and notes, page changes, playing notes and the playhead are animated (`ui/anim.rs`).
+Only the drawing moves: edits take effect at once. **Options > Animations** turns it off.
 
 ## What it does
 
@@ -84,3 +109,13 @@ It is signed with this computer's debug key. Google Play wants your own key and 
 Two more tests use real devices (silently): `cargo test --lib real_ -- --ignored --nocapture`.
 
 MP3 export uses LAME, which is under the LGPL.
+
+## Releases
+
+`release.ps1` in the folder above this one makes the downloads of every Hexa app in the same way:
+
+    ..\release.ps1 HexaMusic
+
+They go to `Releases\HexaMusic\<version>` there, as `HexaMusic-<version>-<system>`, with their checksums.
+The look (colours, fonts, the gradient, icons) is shared too: change it in `Shared\hexa-ui`, then run
+`Shared\sync.ps1`, which updates the copy in `vendor/hexa-ui`.

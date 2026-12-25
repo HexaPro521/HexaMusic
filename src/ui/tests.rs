@@ -218,7 +218,7 @@ fn audio_import_edit_and_export() {
     wait(&mut h);
     let a = crate::io::load_audio(&out).unwrap();
     assert!(a.seconds() >= 3.99 && a.ch[0][120000..].iter().any(|s| s.abs() > 0.5));
-    let song = dir.join("s.hexa");
+    let song = dir.join("s.hexamusic");
     assert!(app(&mut h).save_to(song.clone()) && !app(&mut h).dirty());
     app(&mut h).perform(Action::New);
     app(&mut h).perform(Action::Open(Some(song.as_path().into())));
@@ -464,6 +464,82 @@ fn every_panel_draws() {
     app(&mut h).show_help = true;
     h.run_steps(3);
     shot(&mut h, "dialogs");
+}
+
+/// How long the window would sleep before drawing again.
+fn rest(h: &H) -> std::time::Duration {
+    h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap()
+}
+
+#[test]
+fn motion_settles_and_leaves_the_song_alone() {
+    let mut h = demo();
+    let n = clip(&mut h, 2, 0).id;
+    app(&mut h).open(n);
+    h.run_steps(120);
+    assert!(rest(&h).as_millis() > 300, "an idle window must stop drawing, not {:?}", rest(&h));
+    let before = app(&mut h).p.clone();
+
+    // Many things at once: a deleted, a moved and a new clip, a deleted note, a new track, an open lane.
+    let a = app(&mut h);
+    a.p.tracks[0].clips.remove(0);
+    a.p.tracks[1].clips[0].start += 16.0;
+    a.p.clip_mut(n).unwrap().notes_mut().unwrap().remove(0);
+    a.p.tracks[3].auto_view = Some(AutoTarget::Volume);
+    a.add_track(TrackKind::Audio);
+    a.tab = Tab::Mixer;
+    a.toast("Hello");
+    a.show_keys = true;
+    let want = a.p.clone();
+    h.run_steps(4);
+    assert!(rest(&h).as_millis() < 20);
+    assert_eq!(app(&mut h).motion.clips.ghosts.len(), 1);
+    shot(&mut h, "moving");
+    app(&mut h).toasts.clear(); // these keep real time, which a test does not
+    h.run_steps(120);
+    assert!(app(&mut h).motion.clips.ghosts.is_empty() && rest(&h).as_millis() > 300, "{:?}", rest(&h));
+    assert!(app(&mut h).p == want, "motion must not change the song");
+    shot(&mut h, "settled");
+    app(&mut h).undo();
+    h.run_steps(60);
+    assert!(app(&mut h).p == before);
+
+    // Switched off, nothing moves: one frame is enough.
+    app(&mut h).set.animations = false;
+    h.run_steps(2);
+    app(&mut h).p.tracks[0].clips.remove(0);
+    app(&mut h).p.tracks[1].auto_view = Some(AutoTarget::Volume);
+    h.step();
+    assert!(app(&mut h).motion.clips.ghosts.is_empty());
+    let rows = app(&mut h).arr.rows.clone();
+    h.run_steps(20);
+    assert_eq!(app(&mut h).arr.rows, rows);
+}
+
+#[test]
+fn view_glides_after_the_playhead() {
+    for on in [true, false] {
+        let mut h = demo();
+        let n = clip(&mut h, 2, 0).id;
+        app(&mut h).open(n);
+        app(&mut h).set.animations = on;
+        h.run_steps(20);
+        shot(&mut h, "before");
+        app(&mut h).shared.playing.store(true, std::sync::atomic::Ordering::Relaxed);
+        app(&mut h).arr.ppb = 60.0;
+        app(&mut h).shared.set_beat(30.0);
+        h.step();
+        let x = app(&mut h).arr.x;
+        h.run_steps(60);
+        let a = &app(&mut h).arr;
+        let end = 30.0 - a.lanes.width() as f64 / a.ppb * 0.05;
+        assert!((a.x - end).abs() < 0.02, "{} {end}", a.x);
+        assert_eq!(x < end - 1.0, on);
+        app(&mut h).shared.set_beat(2.1);
+        app(&mut h).levels.insert(MASTER, [0.6, 0.4]);
+        h.run_steps(20);
+        shot(&mut h, if on { "playing" } else { "playing-still" });
+    }
 }
 
 #[test]

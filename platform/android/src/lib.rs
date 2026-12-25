@@ -9,8 +9,8 @@ fn android_main(app: AndroidApp) {
         let _ = hexamusic::io::DATA_DIR.set(dir);
     }
     hexamusic::platform::ACTIVITY.store(app.activity_as_ptr(), std::sync::atomic::Ordering::Relaxed);
-    let opts = eframe::NativeOptions { android_app: Some(app), ..Default::default() };
-    let r = eframe::run_native("HexaMusic", opts, Box::new(|cc| Ok(Box::new(hexamusic::app::App::start(&cc.egui_ctx)))));
+    let opts = eframe::NativeOptions { android_app: Some(app), wgpu_options: hexamusic::gpu::options(hexamusic::platform::try_vulkan()), ..Default::default() };
+    let r = eframe::run_native("HexaMusic", opts, Box::new(|cc| Ok(Box::new(hexamusic::app::App::start(cc)))));
     if let Err(e) = r {
         eprintln!("HexaMusic: {e}");
     }

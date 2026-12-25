@@ -1,3 +1,7 @@
 # Build Microsoft's C runtime into the program, so that it runs on PCs that do not have it.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# 32-bit: also let the program use up to 4 GB of memory instead of 2.
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/LARGEADDRESSAWARE"]

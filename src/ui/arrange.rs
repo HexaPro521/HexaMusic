@@ -1,6 +1,6 @@
 //! The song timeline: track headers, clips and automation.
 
-use super::widgets::*;
+use super::{anim, widgets::*};
 use crate::app::{App, Drag, Focus};
 use crate::model::*;
 use crate::params::InstKind;
@@ -12,6 +12,7 @@ const ROW: f32 = 66.0;
 /// How far from an edge a finger may land.
 const FINGER: f32 = 16.0;
 const AUTO: f32 = 54.0;
+const MUTED: Color32 = Color32::from_rgb(114, 114, 116);
 
 pub enum Kind {
     Move,
@@ -39,10 +40,11 @@ pub struct View {
     pinched: bool,
     /// One finger is scrolling.
     panning: bool,
+    glide: anim::Glide,
 }
 impl Default for View {
     fn default() -> Self {
-        Self { ppb: 26.0, x: 0.0, y: 0.0, drag: None, grabbed: 0, loop_from: 0.0, lanes: Rect::NOTHING, rows: vec![], menu: None, pinched: false, panning: false }
+        Self { ppb: 26.0, x: 0.0, y: 0.0, drag: None, grabbed: 0, loop_from: 0.0, lanes: Rect::NOTHING, rows: vec![], menu: None, pinched: false, panning: false, glide: Default::default() }
     }
 }
 impl View {
@@ -88,21 +90,25 @@ impl App {
         let ruler = Rect::from_min_max(pos2(lanes.left(), full.top()), pos2(lanes.right(), lanes.top()));
         self.arr.lanes = lanes;
 
-        self.arr.rows.clear();
-        let mut y = lanes.top() - self.arr.y;
+        let mut y = 0.0;
+        let mut places = vec![];
         for t in &self.p.tracks {
-            self.arr.rows.push((t.id, y, ROW));
-            y += ROW + if t.auto_view.is_some() { AUTO } else { 0.0 };
+            let auto = t.auto_view.is_some() as u8 as f32;
+            places.push((t.id, y, auto));
+            y += ROW + AUTO * auto;
         }
-        let content = y + self.arr.y - lanes.top() + 44.0;
+        let content = y + 44.0;
+        let y = lanes.top() - self.arr.y + y;
+        let rows = self.motion.rows(ui.ctx(), &places);
+        self.arr.rows = places.iter().zip(&rows).map(|(p, r)| (p.0, lanes.top() - self.arr.y + r.y, ROW)).collect();
         self.scroll(ui, full, content);
-        self.follow_playhead(lanes.width());
+        self.follow_playhead(ui.ctx(), lanes.width());
 
         let bg = ui.painter_at(full);
         bg.rect_filled(full, 0.0, BG);
-        self.lanes(ui, lanes);
+        self.lanes(ui, lanes, &rows);
         self.ruler(ui, ruler);
-        self.headers(ui, Rect::from_min_max(pos2(full.left(), lanes.top()), pos2(lanes.left(), full.bottom())), y);
+        self.headers(ui, Rect::from_min_max(pos2(full.left(), lanes.top()), pos2(lanes.left(), full.bottom())), y, &rows);
         let corner = Rect::from_min_max(full.min, pos2(lanes.left(), lanes.top()));
         bg.rect_filled(corner, 0.0, PANEL);
         self.track_buttons(ui, corner);
@@ -145,13 +151,15 @@ impl App {
         self.arr.x = self.arr.x.max(0.0);
         self.arr.y = self.arr.y.clamp(0.0, (content - self.arr.lanes.height()).max(0.0));
     }
-    fn follow_playhead(&mut self, width: f32) {
+    fn follow_playhead(&mut self, ctx: &egui::Context, width: f32) {
+        let mut to = None;
         if self.follow && self.playing() && self.arr.drag.is_none() {
             let (b, view) = (self.beat(), width as f64 / self.arr.ppb);
             if b > self.arr.x + view * 0.95 || b < self.arr.x {
-                self.arr.x = (b - view * 0.05).max(0.0);
+                to = Some((b - view * 0.05).max(0.0));
             }
         }
+        self.arr.glide.step(ctx, &mut self.arr.x, to, self.arr.ppb);
     }
 
     fn ruler(&mut self, ui: &mut Ui, r: Rect) {
@@ -159,9 +167,9 @@ impl App {
         p.rect_filled(r, 0.0, PANEL);
         let strip = Rect::from_min_max(r.min, pos2(r.right(), r.top() + 13.0));
         let bars = Rect::from_min_max(pos2(r.left(), strip.bottom()), r.max);
-        p.rect_filled(strip, 0.0, Color32::from_rgb(25, 27, 33));
+        p.rect_filled(strip, 0.0, Color32::from_rgb(27, 27, 29));
         let (a, b) = self.p.loop_range;
-        let c = if self.p.loop_on { ACCENT } else { Color32::from_rgb(88, 84, 76) };
+        let c = mix(Color32::from_rgb(88, 84, 76), ACCENT, anim::ease_on(ui.ctx(), ui.scope_id().with("loop-on"), self.p.loop_on));
         let lr = Rect::from_x_y_ranges(self.arr.px(a)..=self.arr.px(b), strip.y_range().shrink(2.0));
         p.rect_filled(lr, 2.0, c);
         bar_labels(&p, bars, self.arr.x, self.arr.ppb, self.p.bar());
@@ -221,18 +229,19 @@ impl App {
         });
     }
 
-    fn headers(&mut self, ui: &mut Ui, area: Rect, end: f32) {
+    fn headers(&mut self, ui: &mut Ui, area: Rect, end: f32, at: &[anim::Row]) {
         let clip = ui.clip_rect().intersect(area);
         ui.painter_at(area).rect_filled(area, 0.0, PANEL);
         let rows = self.arr.rows.clone();
         for (i, (id, y, _)) in rows.iter().copied().enumerate() {
-            let auto = self.p.tracks.get(i).is_some_and(|t| t.auto_view.is_some());
-            let r = Rect::from_min_size(pos2(area.left(), y), vec2(self.head(), ROW + if auto { AUTO } else { 0.0 }));
+            let Some(row) = at.get(i) else { continue };
+            let r = Rect::from_min_size(pos2(area.left() - 30.0 * (1.0 - row.shown), y), vec2(self.head(), ROW + AUTO * row.auto));
             if !r.intersects(area) || self.p.tracks.get(i).is_none_or(|t| t.id != id) {
                 continue;
             }
             let mut child = ui.new_child(UiBuilder::new().id_salt(("head", id)).max_rect(r));
-            child.set_clip_rect(clip);
+            child.set_clip_rect(clip.intersect(r));
+            child.set_opacity(row.shown);
             self.header(&mut child, r, i);
         }
         if rows.is_empty() {
@@ -256,11 +265,12 @@ impl App {
         let selected = self.track == Some(id);
         let color = rgb(self.p.tracks[i].color);
         let p = ui.painter().clone();
-        p.rect_filled(r.shrink2(vec2(0.0, 0.5)), 0.0, if selected { Color32::from_rgb(47, 52, 64) } else { PANEL });
+        let lit = anim::ease_on(ui.ctx(), ui.scope_id().with("lit"), selected);
+        p.rect_filled(r.shrink2(vec2(0.0, 0.5)), 0.0, mix(PANEL, Color32::from_rgb(52, 52, 54), lit));
         p.rect_filled(Rect::from_min_size(r.min, vec2(5.0, r.height() - 1.0)), 0.0, color);
         p.hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, LINE));
         let m = Rect::from_min_size(pos2(r.right() - 13.0, r.top() + 5.0), vec2(7.0, ROW - 11.0));
-        meter(&p, m, self.levels.get(&id).copied().unwrap_or_default(), true);
+        meter(&p, m, self.levels.get(&id).copied().unwrap_or_default(), self.holds.get(&id).copied().unwrap_or_default(), true);
 
         let mut menu = None;
         bg.context_menu(|ui| self.track_menu(ui, i, &mut menu));
@@ -319,7 +329,7 @@ impl App {
         });
 
         if let Some(target) = self.p.tracks[i].auto_view {
-            let a = Rect::from_min_max(pos2(r.left() + 12.0, r.top() + ROW), pos2(r.right() - 8.0, r.bottom() - 4.0));
+            let a = Rect::from_min_max(pos2(r.left() + 12.0, r.top() + ROW), pos2(r.right() - 8.0, r.top() + ROW + AUTO - 4.0));
             ui.scope_builder(UiBuilder::new().max_rect(a), |ui| {
                 let t = &mut self.p.tracks[i];
                 let mut pick = target;
@@ -381,13 +391,14 @@ impl App {
 
     // ---------------------------------------------------------------- lanes
 
-    fn lanes(&mut self, ui: &mut Ui, area: Rect) {
+    fn lanes(&mut self, ui: &mut Ui, area: Rect, at: &[anim::Row]) {
         let p = ui.painter_at(area);
         for (i, &(id, y, h)) in self.arr.rows.iter().enumerate() {
-            let c = if self.track == Some(id) { Color32::from_rgb(27, 30, 37) } else { Color32::from_rgb(23, 25, 31) };
+            let lit = anim::ease_on(ui.ctx(), ui.scope_id().with(("lane", id)), self.track == Some(id));
+            let c = mix(BG, mix(Color32::from_rgb(25, 25, 27), Color32::from_rgb(30, 30, 32), lit), at[i].shown);
             p.rect_filled(Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), h)), 0.0, c);
-            if self.p.tracks[i].auto_view.is_some() {
-                p.rect_filled(Rect::from_min_size(pos2(area.left(), y + h), vec2(area.width(), AUTO)), 0.0, Color32::from_rgb(18, 20, 24));
+            if at[i].auto > 0.0 {
+                p.rect_filled(Rect::from_min_size(pos2(area.left(), y + h), vec2(area.width(), AUTO * at[i].auto)), 0.0, Color32::from_rgb(20, 20, 22));
             }
         }
         grid(&p, area, self.arr.x, self.arr.ppb, self.p.bar(), self.p.beat_len(), self.grid());
@@ -399,19 +410,40 @@ impl App {
         let r = ui.interact(area, ui.scope_id().with("lanes"), Sense::click_and_drag());
         self.lane_input(ui, &r);
 
-        for (i, &(_, y, h)) in self.arr.rows.iter().enumerate() {
+        let mut stage = std::mem::take(&mut self.motion.clips);
+        stage.start(ui.ctx(), 0);
+        let up = area.top() - self.arr.y;
+        for (i, &(id, y, h)) in self.arr.rows.iter().enumerate() {
             let t = &self.p.tracks[i];
             for c in &t.clips {
-                let rect = Rect::from_x_y_ranges(self.arr.px(c.start)..=self.arr.px(c.end(self.p.bpm)), y + 1.0..=y + h - 2.0);
+                // The clips of a song that was just opened arrive from the top left.
+                let wait = -(i as f32 * 0.2 + (c.start - self.arr.x).max(0.0) as f32 * 0.02).min(3.0);
+                let color = if c.muted { MUTED } else { rgb(t.color) };
+                let pose = stage.place(c.id, id, c.start, c.len_beats(self.p.bpm), y - up, color, wait);
+                let (x, top) = (self.arr.px(c.start + pose.dx), y + pose.dy);
+                let w = self.arr.px(c.end(self.p.bpm)) - self.arr.px(c.start);
+                let rect = Rect::from_x_y_ranges(x..=x + w, top + 1.0..=top + h - 2.0);
                 if rect.intersects(area) {
-                    self.draw_clip(&p, area, rect, t, c);
+                    let mut p = p.clone();
+                    p.multiply_opacity(pose.size);
+                    self.draw_clip(&p, area, rect.shrink2(vec2(0.0, h * 0.3 * (1.0 - pose.size))), t, c);
                 }
             }
             if let Some(target) = t.auto_view {
-                self.draw_auto(&p, Rect::from_min_size(pos2(area.left(), y + h), vec2(area.width(), AUTO)), t, target);
+                let r = Rect::from_min_size(pos2(area.left(), y + h), vec2(area.width(), AUTO));
+                let mut p = p.with_clip_rect(area.intersect(Rect::from_min_size(r.min, vec2(r.width(), AUTO * at[i].auto))));
+                p.multiply_opacity(at[i].auto);
+                self.draw_auto(&p, r, t, target);
             }
             p.hline(area.x_range(), y + h - 0.5, Stroke::new(1.0, LINE_SOFT));
         }
+        stage.finish(ui.ctx());
+        for g in &stage.ghosts {
+            let y = up + g.y + ROW * 0.3 * (1.0 - g.left);
+            let r = Rect::from_x_y_ranges(self.arr.px(g.x)..=self.arr.px(g.x + g.len), y + 1.0..=y + ROW * (0.4 + 0.6 * g.left) - 2.0);
+            p.rect_filled(r, 3.0, g.color.gamma_multiply(0.4 * g.left));
+        }
+        self.motion.clips = stage;
         // Growing region while recording.
         if let Some(rec) = &self.rec {
             for (i, &(_, y, h)) in self.arr.rows.iter().enumerate() {
@@ -428,7 +460,9 @@ impl App {
             p.rect(Rect::from_two_pos(d.from, at), 0.0, ACCENT.gamma_multiply(0.1), Stroke::new(1.0, ACCENT), StrokeKind::Middle);
         }
         let x = self.arr.px(self.beat());
-        p.vline(x, area.y_range(), Stroke::new(1.5, if self.rec.is_some() { RED } else { TEXT }));
+        let c = if self.rec.is_some() { RED } else { TEXT };
+        anim::trail(&p, x, area.y_range(), c, anim::ease_on(ui.ctx(), ui.scope_id().with("trail"), self.playing()));
+        p.vline(x, area.y_range(), Stroke::new(1.5, c));
         if self.p.end() == 0.0 && self.rec.is_none() && self.jobs.is_empty() {
             let msg = if self.touch {
                 "Double-tap an instrument lane to add a clip.\nTo hear a finished song, choose Menu > File > Open demo song."
@@ -440,18 +474,22 @@ impl App {
     }
 
     fn draw_clip(&self, p: &egui::Painter, area: Rect, r: Rect, t: &Track, c: &Clip) {
-        let color = if c.muted { Color32::from_rgb(110, 114, 124) } else { rgb(t.color) };
+        let color = if c.muted { MUTED } else { rgb(t.color) };
         let sel = self.clips.contains(&c.id);
-        let fill = mix(BG, color, if sel { 0.5 } else { 0.32 });
+        let lit = anim::ease_on(p.ctx(), egui::Id::unique(("clip", c.id)), sel);
+        let fill = mix(BG, color, 0.32 + 0.18 * lit);
         let p = p.with_clip_rect(r.expand(1.0).intersect(p.clip_rect()));
         p.rect_filled(r, 3.0, fill);
         let title = Rect::from_min_size(r.min, vec2(r.width(), 14.0));
-        p.rect_filled(title, 3.0, mix(BG, color, if sel { 1.0 } else { 0.75 }));
+        p.rect_filled(title, 3.0, mix(BG, color, 0.75 + 0.25 * lit));
         let body = Rect::from_min_max(pos2(r.left(), title.bottom() + 2.0), r.max - vec2(0.0, 3.0));
         let ink = mix(color, Color32::WHITE, 0.45);
         let vis = body.x_range().intersection(area.x_range());
         match &c.kind {
             ClipKind::Midi { len, notes } => {
+                let play = self.beat() - c.start;
+                let live = self.playing() && !c.muted && !t.mute && (0.0..len + 1.0).contains(&play);
+                let moving = anim::on(p.ctx());
                 let (lo, hi) = notes.iter().fold((127, 0), |a, n| (a.0.min(n.pitch), a.1.max(n.pitch)));
                 let (lo, hi) = (lo.saturating_sub(2) as f32, hi as f32 + 2.0);
                 let h = (body.height() / (hi - lo).max(12.0)).clamp(1.5, 5.0);
@@ -462,7 +500,8 @@ impl App {
                         continue;
                     }
                     let y = body.bottom() - (n.pitch as f32 - lo) / (hi - lo) * body.height();
-                    p.rect_filled(Rect::from_min_size(pos2(x, y - h / 2.0), vec2(w, h)), 0.0, ink);
+                    let g = if live { anim::glow(moving, play, n.start, n.len.min(len - n.start), 60.0 / self.p.bpm) } else { 0.0 };
+                    p.rect_filled(Rect::from_min_size(pos2(x, y - h / 2.0), vec2(w, h)).expand(g), 0.0, mix(ink, Color32::WHITE, g));
                 }
             }
             ClipKind::Audio { source, offset, len, speed, fade_in, fade_out } => {
@@ -500,9 +539,9 @@ impl App {
             }
         }
         let x = title.left().max(area.left()) + 4.0;
-        text(&p, pos2(x, title.center().y), Align2::LEFT_CENTER, &c.name, 10.5, Color32::from_rgb(16, 18, 22));
-        if sel {
-            p.rect_stroke(r, 3.0, Stroke::new(1.5, TEXT), StrokeKind::Inside);
+        text(&p, pos2(x, title.center().y), Align2::LEFT_CENTER, &c.name, 10.5, Color32::from_rgb(18, 18, 20));
+        if lit > 0.0 {
+            p.rect_stroke(r, 3.0, Stroke::new(1.5, TEXT.gamma_multiply(lit)), StrokeKind::Inside);
         }
     }
 

@@ -18,7 +18,12 @@ fn s<E: std::fmt::Display>(what: &str) -> impl FnOnce(E) -> String + '_ {
 
 pub const AUDIO_EXT: &[&str] = &["wav", "mp3", "flac", "ogg", "m4a", "aac", "mp4", "aif", "aiff"];
 pub const MIDI_EXT: &[&str] = &["mid", "midi"];
-pub const PROJECT_EXT: &str = "hexa";
+/// The app's own file type.
+pub const PROJECT_EXT: &str = "hexamusic";
+/// What older versions called it. Files the program keeps for itself still have this name, so that
+/// projects and recovery files of older versions are found.
+pub const KEPT_EXT: &str = "hexa";
+pub const PROJECT_EXTS: &[&str] = &[PROJECT_EXT, KEPT_EXT];
 
 pub fn ext(p: &Path) -> String {
     p.extension().unwrap_or_default().to_string_lossy().to_lowercase()
@@ -462,6 +467,7 @@ pub struct Settings {
     /// Added to the measured latency when placing recordings, in milliseconds.
     pub rec_offset_ms: f32,
     pub count_in: bool,
+    pub animations: bool,
     pub recent: Vec<PathBuf>,
     /// Phones and browsers may end the program at any time, so it reopens where it was.
     pub session: Session,
@@ -477,7 +483,7 @@ pub struct Session {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { output: None, input: None, buffer: 0, midi_off: vec![], rec_offset_ms: 0.0, count_in: true, recent: vec![], session: Session::default() }
+        Self { output: None, input: None, buffer: 0, midi_off: vec![], rec_offset_ms: 0.0, count_in: true, animations: true, recent: vec![], session: Session::default() }
     }
 }
 
@@ -544,7 +550,7 @@ mod tests {
         let c = p.audio_clip(src, 3.0);
         let i = p.add_track(TrackKind::Audio, "rec");
         p.tracks[i].clips.push(c);
-        let path = tmp("p.hexa");
+        let path = tmp("p.hexamusic");
         save_project(&path, &p).unwrap();
         save_project(&path, &p).unwrap(); // replaces an existing file
         let q = load_project(&path).unwrap();

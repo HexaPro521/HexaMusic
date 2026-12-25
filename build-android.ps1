@@ -1,11 +1,11 @@
 # Builds dist\HexaMusic.apk. No Gradle needed. Needs, once:
 #   Android SDK with a platform, build-tools and an NDK (Android Studio's SDK Manager)
 #   a JDK in JAVA_HOME
-#   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+#   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 #   cargo install cargo-ndk
 # -Install puts it on the connected phone. -Device names one when there are several.
 # -Abi builds fewer processor types, which is quicker while trying things.
-param([string[]]$Abi = @('arm64-v8a', 'armeabi-v7a', 'x86_64'), [switch]$Install, [string]$Device)
+param([string[]]$Abi = @('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'), [switch]$Install, [string]$Device)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $Abi = $Abi | ForEach-Object { $_ -split ',' }

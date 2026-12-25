@@ -1,6 +1,6 @@
 //! Mixer.
 
-use super::widgets::*;
+use super::{anim, widgets::*};
 use crate::app::{App, Tab};
 use crate::model::*;
 use egui::{Color32, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
@@ -28,9 +28,11 @@ impl App {
     fn strip(&mut self, ui: &mut Ui, id: Id, h: f32) {
         let buses: Vec<(Id, String)> = self.p.tracks.iter().filter(|t| t.kind == TrackKind::Bus).map(|t| (t.id, t.name.clone())).collect();
         let level = self.levels.get(&id).copied().unwrap_or_default();
+        let hold = self.holds.get(&id).copied().unwrap_or_default();
         let selected = self.track == Some(id);
         let (rect, bg) = ui.allocate_exact_size(vec2(W, h), Sense::click());
-        ui.painter().rect_filled(rect, 4.0, if selected { Color32::from_rgb(50, 55, 68) } else { PANEL2 });
+        let lit = anim::ease_on(ui.ctx(), bg.id.with("lit"), selected);
+        ui.painter().rect_filled(rect, 4.0, mix(PANEL2, Color32::from_rgb(55, 55, 57), lit));
         let Some(t) = self.p.track_mut(id) else { return };
         let color = rgb(t.color);
         ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(W, 4.0)), 2.0, color);
@@ -96,7 +98,7 @@ impl App {
             fader(ui, &mut t.vol_db, vec2(40.0, space.max(40.0)), true);
             let (r, m) = ui.allocate_exact_size(vec2(18.0, space.max(40.0)), Sense::click());
             let bar = Rect::from_min_max(pos2(r.left(), r.top() + 8.0), pos2(r.right(), r.bottom() - 8.0));
-            meter(ui.painter(), bar, level, true);
+            meter(ui.painter(), bar, level, hold, true);
             if id == MASTER {
                 let over = peak > 0.999;
                 ui.painter().hline(bar.x_range(), bar.bottom() - db_pos(gain_to_db(peak)) * bar.height(), Stroke::new(1.5, if over { RED } else { TEXT }));

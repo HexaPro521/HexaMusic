@@ -15,6 +15,10 @@ $env:CC_wasm32_unknown_unknown = "$bin/clang.exe"
 $env:AR_wasm32_unknown_unknown = "$bin/llvm-ar.exe"
 $env:CFLAGS_wasm32_unknown_unknown = "-isystem $($PSScriptRoot -replace '\\', '/')/platform/web/libc -O3 -w"
 
+# Error messages name source files. Keep this computer's folders, and so the user's name, out of them.
+$cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$cargo=cargo", "--remap-path-prefix=$PSScriptRoot=hexamusic" -join [char]0x1f
+
 # Apart, so that the engine is built without the user interface; and side by side.
 $common = '--profile', 'web', '--target', 'wasm32-unknown-unknown'
 $engine = Start-Process cargo -ArgumentList (@('build', '-p', 'hexamusic-engine', '--target-dir', 'target/engine') + $common) -NoNewWindow -PassThru

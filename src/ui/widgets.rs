@@ -1,51 +1,27 @@
 //! Look and small custom controls.
 
+use super::anim;
 use crate::model::gain_to_db;
 use crate::params::Param;
-use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
-pub const BG: Color32 = Color32::from_rgb(20, 22, 27);
-pub const PANEL: Color32 = Color32::from_rgb(30, 33, 40);
-pub const PANEL2: Color32 = Color32::from_rgb(38, 42, 51);
-pub const LINE: Color32 = Color32::from_rgb(52, 57, 68);
-pub const LINE_SOFT: Color32 = Color32::from_rgb(36, 39, 47);
-pub const TEXT: Color32 = Color32::from_rgb(220, 224, 232);
-pub const DIM: Color32 = Color32::from_rgb(140, 147, 162);
-pub const ACCENT: Color32 = Color32::from_rgb(255, 176, 66);
+const P: hexa_ui::Palette = hexa_ui::Palette::dark(&hexa_ui::MUSIC);
+pub const BG: Color32 = P.bg;
+pub const PANEL: Color32 = P.panel;
+pub const PANEL2: Color32 = P.window;
+pub const LINE: Color32 = P.line;
+pub const LINE_SOFT: Color32 = Color32::from_rgb(38, 38, 40);
+pub const TEXT: Color32 = P.text;
+pub const DIM: Color32 = P.dim;
+pub const ACCENT: Color32 = P.accent;
 pub const RED: Color32 = Color32::from_rgb(240, 84, 84);
 pub const GREEN: Color32 = Color32::from_rgb(98, 210, 130);
 pub const BLUE: Color32 = Color32::from_rgb(94, 182, 255);
 
 pub fn theme(ctx: &egui::Context) {
+    ctx.set_fonts(hexa_ui::fonts());
+    hexa_ui::install(ctx, &hexa_ui::MUSIC);
     ctx.set_theme(egui::Theme::Dark);
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = PANEL;
-    v.window_fill = PANEL2;
-    v.window_stroke = Stroke::new(1.0, LINE);
-    v.extreme_bg_color = BG;
-    v.faint_bg_color = PANEL2;
-    v.selection.bg_fill = Color32::from_rgb(120, 82, 28);
-    v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(255, 222, 170));
-    v.widgets.noninteractive.fg_stroke.color = TEXT;
-    v.widgets.noninteractive.bg_stroke.color = LINE;
-    for (w, fill) in [
-        (&mut v.widgets.inactive, Color32::from_rgb(50, 55, 67)),
-        (&mut v.widgets.hovered, Color32::from_rgb(64, 71, 86)),
-        (&mut v.widgets.active, Color32::from_rgb(80, 88, 106)),
-        (&mut v.widgets.open, Color32::from_rgb(56, 62, 76)),
-    ] {
-        w.bg_fill = fill;
-        w.weak_bg_fill = fill;
-        w.fg_stroke.color = TEXT;
-        w.corner_radius = CornerRadius::same(4);
-        w.expansion = 0.0;
-    }
-    ctx.set_visuals_of(egui::Theme::Dark, v);
-    ctx.all_styles_mut(|s| {
-        s.spacing.item_spacing = vec2(6.0, 5.0);
-        s.spacing.button_padding = vec2(7.0, 3.0);
-        s.interaction.selectable_labels = false;
-    });
 }
 
 pub fn rgb(c: [u8; 3]) -> Color32 {
@@ -69,8 +45,9 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str, color: Color32, tip: &str
     r
 }
 pub fn lamp(ui: &mut Ui, on: bool, label: &str, color: Color32, tip: &str) -> Response {
-    let text = egui::RichText::new(label).size(11.0).strong().color(if on { Color32::BLACK } else { DIM });
-    let b = egui::Button::new(text).min_size(if ui.spacing().interact_size.y > 24.0 { vec2(28.0, 26.0) } else { vec2(21.0, 18.0) }).fill(if on { color } else { PANEL2 }).stroke(Stroke::new(1.0, LINE));
+    let t = anim::ease_on(ui.ctx(), ui.next_auto_id().with("lamp"), on);
+    let text = egui::RichText::new(label).size(11.0).strong().color(mix(DIM, Color32::BLACK, t));
+    let b = egui::Button::new(text).min_size(if ui.spacing().interact_size.y > 24.0 { vec2(28.0, 26.0) } else { vec2(21.0, 18.0) }).fill(mix(PANEL2, color, t)).stroke(Stroke::new(1.0, LINE));
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = vec2(3.0, 1.0);
         ui.add(b)
@@ -113,11 +90,12 @@ pub fn knob(ui: &mut Ui, spec: &Param, v: &mut f32, color: Color32, automated: b
         let steps = ((b - a).abs() * 24.0) as usize + 2;
         (0..=steps).map(|i| c + Vec2::angled(ang(a + (b - a) * i as f32 / steps as f32)) * rad).collect()
     };
-    let n = spec.to_norm(*v);
+    let n = anim::follow(ui.ctx(), r.id.with("n"), spec.to_norm(*v), 20.0, r.dragged());
+    let glow = anim::ease_on(ui.ctx(), r.id.with("hot"), hot);
     let zero = if spec.min < 0.0 && spec.max > 0.0 { spec.to_norm(0.0) } else { 0.0 };
     p.line(arc(0.0, 1.0), Stroke::new(3.0, LINE));
     p.line(arc(zero.min(n), zero.max(n)), Stroke::new(3.0, color));
-    p.circle_filled(c, 9.0, if hot { Color32::from_rgb(78, 85, 102) } else { Color32::from_rgb(58, 64, 78) });
+    p.circle_filled(c, 9.0 + glow, mix(Color32::from_rgb(64, 64, 66), Color32::from_rgb(85, 85, 87), glow));
     let d = Vec2::angled(ang(n));
     p.line_segment([c + d * 3.0, c + d * 9.0], Stroke::new(2.0, TEXT));
     if automated {
@@ -133,7 +111,7 @@ pub fn mini_knob(ui: &mut Ui, spec: &Param, v: &mut f32, color: Color32) -> Resp
     drag_value(ui, &mut r, spec, v, 120.0);
     let c = rect.center();
     let ang = |n: f32| (135.0 + 270.0 * n).to_radians();
-    let n = spec.to_norm(*v);
+    let n = anim::follow(ui.ctx(), r.id.with("n"), spec.to_norm(*v), 20.0, r.dragged());
     let (a, b) = (n.min(0.5), n.max(0.5));
     let pts: Vec<Pos2> = (0..=12).map(|i| c + Vec2::angled(ang(a + (b - a) * i as f32 / 12.0)) * 8.0).collect();
     ui.painter().circle(c, 8.0, BG, Stroke::new(2.0, LINE));
@@ -171,7 +149,8 @@ pub fn fader(ui: &mut Ui, db: &mut f32, size: Vec2, vertical: bool) -> Response 
         *db = pos_db(db_pos(*db) + if vertical { -d.y } else { d.x } * fine / len);
         r.mark_changed();
     }
-    let n = db_pos(*db);
+    let n = anim::follow(ui.ctx(), r.id.with("n"), db_pos(*db), 20.0, r.dragged());
+    let hot = anim::ease_on(ui.ctx(), r.id.with("hot"), r.hovered() || r.dragged());
     let p = ui.painter();
     if vertical {
         let y = |n: f32| rect.bottom() - 8.0 - n * len;
@@ -180,14 +159,14 @@ pub fn fader(ui: &mut Ui, db: &mut f32, size: Vec2, vertical: bool) -> Response 
             p.hline(rect.left()..=rect.left() + 5.0, y(db_pos(d)), Stroke::new(1.0, if d == 0.0 { DIM } else { LINE }));
         }
         let cap = Rect::from_center_size(pos2(rect.center().x, y(n)), vec2(rect.width() - 8.0, 15.0));
-        p.rect(cap, 3.0, if r.hovered() || r.dragged() { Color32::from_rgb(112, 120, 140) } else { Color32::from_rgb(88, 95, 112) }, Stroke::new(1.0, BG), StrokeKind::Outside);
+        p.rect(cap, 3.0, mix(Color32::from_rgb(95, 95, 97), Color32::from_rgb(112, 120, 140), hot), Stroke::new(1.0, BG), StrokeKind::Outside);
         p.hline(cap.x_range().shrink(3.0), cap.center().y, Stroke::new(1.5, TEXT));
     } else {
         let y = rect.center().y;
         let x = rect.left() + 5.0 + n * len;
         p.hline(rect.x_range(), y, Stroke::new(3.0, BG));
         p.hline(rect.left()..=x, y, Stroke::new(3.0, DIM));
-        p.circle_filled(pos2(x, y), 5.0, if r.hovered() || r.dragged() { ACCENT } else { TEXT });
+        p.circle_filled(pos2(x, y), 5.0 + hot, mix(TEXT, ACCENT, hot));
     }
     r.widget_info(|| egui::WidgetInfo::slider(true, *db as f64, "Volume"));
     r.on_hover_text(format!("{} (double-click for 0 dB)", db_text(*db)))
@@ -196,10 +175,13 @@ pub fn db_text(db: f32) -> String {
     if db <= -59.9 { "-inf dB".into() } else { format!("{db:+.1} dB") }
 }
 
-pub fn meter(p: &egui::Painter, rect: Rect, level: [f32; 2], vertical: bool) {
+/// `hold` marks the highest recent level with a line.
+pub fn meter(p: &egui::Painter, rect: Rect, level: [f32; 2], hold: [(f32, f32); 2], vertical: bool) {
     let green = Color32::from_rgb(84, 190, 116);
     for ch in 0..2 {
         let n = db_pos(gain_to_db(level[ch]));
+        let top = db_pos(gain_to_db(hold[ch].0));
+        let ink = if hold[ch].0 >= 0.89 { RED } else if hold[ch].0 > 0.35 { ACCENT } else { green };
         if vertical {
             let w = (rect.width() - 1.0) / 2.0;
             let r = Rect::from_min_size(pos2(rect.left() + ch as f32 * (w + 1.0), rect.top()), vec2(w, rect.height()));
@@ -214,12 +196,18 @@ pub fn meter(p: &egui::Painter, rect: Rect, level: [f32; 2], vertical: bool) {
             part(0.0, db_pos(-9.0), green);
             part(db_pos(-9.0), db_pos(-1.0), ACCENT);
             part(db_pos(-1.0), 1.0, RED);
+            if top > 0.02 {
+                p.hline(r.x_range(), r.bottom() - top * r.height(), Stroke::new(1.0, ink));
+            }
         } else {
             let h = (rect.height() - 1.0) / 2.0;
             let r = Rect::from_min_size(pos2(rect.left(), rect.top() + ch as f32 * (h + 1.0)), vec2(rect.width(), h));
             p.rect_filled(r, 1.0, BG);
             let c = if level[ch] >= 0.89 { RED } else if level[ch] > 0.35 { ACCENT } else { green };
             p.rect_filled(Rect::from_min_size(r.min, vec2(r.width() * n, h)), 1.0, c);
+            if top > 0.02 {
+                p.vline(r.left() + top * r.width(), r.y_range(), Stroke::new(1.0, ink));
+            }
         }
     }
 }
@@ -239,7 +227,7 @@ pub fn hscroll(ui: &mut Ui, rect: Rect, id: &str, pos: &mut f64, view: f64, tota
     let a = rect.left() + (*pos / total) as f32 * rect.width();
     let w = ((view / total) as f32 * rect.width()).max(20.0);
     ui.painter().rect_filled(rect, 0.0, BG);
-    let c = if r.hovered() || r.dragged() { Color32::from_rgb(92, 99, 116) } else { LINE };
+    let c = mix(LINE, Color32::from_rgb(99, 99, 101), anim::ease_on(ui.ctx(), r.id.with("hot"), r.hovered() || r.dragged()));
     ui.painter().rect_filled(Rect::from_min_size(pos2(a, rect.top() + 2.0), vec2(w, rect.height() - 4.0)), 4.0, c);
 }
 
@@ -265,8 +253,8 @@ pub fn grid(p: &egui::Painter, rect: Rect, first: f64, ppb: f64, bar: f64, unit:
     if snap < unit {
         lines(snap, LINE_SOFT);
     }
-    lines(unit, Color32::from_rgb(43, 47, 57));
-    lines(bar * bar_step(ppb, bar), Color32::from_rgb(66, 72, 87));
+    lines(unit, Color32::from_rgb(47, 47, 49));
+    lines(bar * bar_step(ppb, bar), Color32::from_rgb(72, 72, 74));
 }
 /// How many bars apart labels must be to stay readable.
 pub fn bar_step(ppb: f64, bar: f64) -> f64 {

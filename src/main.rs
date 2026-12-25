@@ -10,6 +10,7 @@ fn main() -> eframe::Result {
             .with_min_inner_size([960.0, 600.0])
             .with_icon(hexamusic::ui::icon())
             .with_drag_and_drop(true),
+        wgpu_options: hexamusic::gpu::options(true),
         // The standard menu's Quit would skip the question about unsaved work.
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|b| {
@@ -18,5 +19,5 @@ fn main() -> eframe::Result {
         })),
         ..Default::default()
     };
-    eframe::run_native("HexaMusic", opts, Box::new(|cc| Ok(Box::new(hexamusic::app::App::start(&cc.egui_ctx)))))
+    eframe::run_native("HexaMusic", opts, Box::new(|cc| Ok(Box::new(hexamusic::app::App::start(cc)))))
 }
