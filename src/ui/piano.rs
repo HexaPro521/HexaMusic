@@ -33,6 +33,7 @@ pub struct View {
     note_len: f64,
     scale: usize,
     root: usize,
+    pub chord: usize,
     pressed: Option<u8>,
     pinched: bool,
     panning: bool,
@@ -40,7 +41,7 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        Self { ppb: 60.0, x: 0.0, top: 84.0, key_h: 14.0, draw: true, drag: None, framed: false, area: Rect::NOTHING, grabbed: 0, note_len: 0.5, scale: 0, root: 0, pressed: None, pinched: false, panning: false, glide: Default::default() }
+        Self { ppb: 60.0, x: 0.0, top: 84.0, key_h: 14.0, draw: true, drag: None, framed: false, area: Rect::NOTHING, grabbed: 0, note_len: 0.5, scale: 0, root: 0, chord: 0, pressed: None, pinched: false, panning: false, glide: Default::default() }
     }
 }
 
@@ -56,6 +57,36 @@ const SCALES: [(&str, &[u8]); 9] = [
     ("Blues", &[0, 3, 5, 6, 7, 10]),
 ];
 const ROOTS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+/// What one click adds, in semitones above the clicked note. The second fits the scale.
+const CHORDS: [(&str, &[u8]); 11] = [
+    ("Single notes", &[0]),
+    ("Chord of the scale", &[]),
+    ("Major", &[0, 4, 7]),
+    ("Minor", &[0, 3, 7]),
+    ("Diminished", &[0, 3, 6]),
+    ("Augmented", &[0, 4, 8]),
+    ("Sus 2", &[0, 2, 7]),
+    ("Sus 4", &[0, 5, 7]),
+    ("Seventh", &[0, 4, 7, 10]),
+    ("Major seventh", &[0, 4, 7, 11]),
+    ("Minor seventh", &[0, 3, 7, 10]),
+];
+
+/// The pitches of a chord on `pitch`. Those above the highest note are left out.
+pub(super) fn chord(kind: usize, pitch: u8, root: usize, scale: usize) -> Vec<u8> {
+    let steps: Vec<u8> = match CHORDS[kind].1 {
+        [] => {
+            // Every second note of the scale; without one, of the major scale.
+            let scale = SCALES[if scale == 0 { 1 } else { scale }].1;
+            let in_scale = |p: u32| scale.contains(&(((p as usize + 12 - root) % 12) as u8));
+            let above: Vec<u8> = (1..=24).filter(|d| in_scale(pitch as u32 + d)).map(|d| d as u8).collect();
+            vec![0, above[1], above[3]]
+        }
+        s => s.to_vec(),
+    };
+    steps.iter().map(|s| pitch + s).filter(|p| *p < 128).collect()
+}
 
 /// Screen geometry for one frame.
 #[derive(Clone, Copy)]
@@ -469,17 +500,20 @@ impl App {
     fn add_note(&mut self, clip: Id, g: Geo, at: Pos2, track: Id) {
         let pitch = g.pitch(at.y).clamp(0, 127) as u8;
         let start = (self.song_floor(clip, g.beat(at.x))).max(0.0);
-        let id = self.p.new_id();
+        // Drums have a sound on every key, not a pitch.
+        let drums = self.p.tracks.iter().any(|t| t.id == track && t.inst.kind == InstKind::Drums);
+        let pitches = if drums { vec![pitch] } else { chord(self.piano.chord, pitch, self.piano.root, self.piano.scale) };
+        let ids: Vec<Id> = pitches.iter().map(|_| self.p.new_id()).collect();
         let len = if self.grid() > 0.0 { self.piano.note_len.max(self.grid()) } else { self.piano.note_len };
         let bar = self.p.bar();
         if let Some(c) = self.p.clip_mut(clip)
             && let ClipKind::Midi { len: clip_len, notes } = &mut c.kind
         {
-            notes.push(Note { id, pitch, vel: 0.8, start, len });
+            notes.extend(ids.iter().zip(&pitches).map(|(id, pitch)| Note { id: *id, pitch: *pitch, vel: 0.8, start, len }));
             fit_clip(clip_len, notes, bar);
         }
-        self.notes = [id].into();
-        self.piano.grabbed = id;
+        self.piano.grabbed = ids[0];
+        self.notes = ids.into_iter().collect();
         self.audition(track, pitch, 0.8);
     }
     /// Grid position at or before a clip-relative beat, on the song's grid.
@@ -592,6 +626,18 @@ impl App {
             if ui.button("Legato").on_hover_text("Lengthen notes to reach the next one").clicked() {
                 edit::legato(v, &on);
             }
+            if ui.button("Arpeggio").on_hover_text("Play the notes of each chord one after another, on the grid").clicked() {
+                let made = edit::arpeggio(v, &on, grid);
+                let made: Vec<Note> = made.into_iter().map(|n| Note { id: self.p.new_id(), ..n }).collect();
+                self.notes.extend(made.iter().map(|n| n.id));
+                if all {
+                    self.notes.clear();
+                }
+                if let Some(v) = self.p.clip_mut(clip).and_then(Clip::notes_mut) {
+                    v.extend(made);
+                }
+            }
+            let Some(v) = self.p.clip_mut(clip).and_then(Clip::notes_mut) else { return };
             ui.separator();
             for (label, d) in [("-12", -12i32), ("-1", -1), ("+1", 1), ("+12", 12)] {
                 if ui.button(label).on_hover_text("Transpose in semitones").clicked() && v.iter().filter(|n| on(n)).all(|n| (0..128).contains(&(n.pitch as i32 + d))) {
@@ -609,6 +655,11 @@ impl App {
                     ui.selectable_value(&mut self.piano.scale, i, s.0);
                 }
             }).response, "Scale");
+            caption(&egui::ComboBox::from_id_salt("chord").width(124.0).selected_text(CHORDS[self.piano.chord].0).show_ui(ui, |ui| {
+                for (i, c) in CHORDS.iter().enumerate() {
+                    ui.selectable_value(&mut self.piano.chord, i, c.0);
+                }
+            }).response, "Chord that Draw adds");
             let n = self.notes.len();
             let info = if n > 0 { format!("{n} selected") } else { keys(ui.ctx(), "Right-click erases. Ctrl+wheel zooms.") };
             if !roomy {

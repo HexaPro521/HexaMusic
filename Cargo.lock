@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "hexamusic"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cpal",
  "eframe",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "hexamusic-android"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "android-activity",
  "eframe",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "hexamusic-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "hexamusic",
  "serde_json",
@@ -1758,7 +1758,7 @@ dependencies = [
 
 [[package]]
 name = "hexamusic-web"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "eframe",
  "hexamusic",

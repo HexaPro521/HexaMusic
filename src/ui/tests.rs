@@ -163,6 +163,39 @@ fn new_clip_and_notes() {
 }
 
 #[test]
+fn chords_and_arpeggios() {
+    use super::piano::chord;
+    assert_eq!(chord(0, 60, 0, 0), [60]);
+    // D in C major is minor; so is A in C major.
+    assert_eq!(chord(1, 62, 0, 1), [62, 65, 69]);
+    assert_eq!(chord(1, 57, 0, 1), [57, 60, 64]);
+    assert_eq!(chord(8, 120, 0, 0), [120, 124, 127]);
+    let mut h = demo();
+    let id = clip(&mut h, 1, 0).id;
+    app(&mut h).open(id);
+    app(&mut h).p.clip_mut(id).unwrap().notes_mut().unwrap().clear();
+    app(&mut h).piano.chord = 2;
+    h.run_steps(3);
+    let v = &app(&mut h).piano;
+    let (area, ppb) = (v.area, v.ppb);
+    let p = pos2(area.left() + (1.05 * ppb) as f32, area.center().y);
+    drag(&mut h, p, p + vec2((1.9 * ppb) as f32, 0.0), Modifiers::NONE);
+    let notes = clip(&mut h, 1, 0).notes().to_vec();
+    assert_eq!(notes.len(), 3);
+    assert!(notes.iter().all(|n| n.start == 1.0 && n.len == 2.0));
+    assert_eq!((notes[1].pitch - notes[0].pitch, notes[2].pitch - notes[0].pitch), (4, 7));
+    shot(&mut h, "chord");
+    h.get_by_label("Arpeggio").click();
+    h.run_steps(3);
+    let c = clip(&mut h, 1, 0);
+    let made = c.notes();
+    assert!(made.len() > 3 && made.windows(2).all(|n| n[1].start > n[0].start), "{made:?}");
+    app(&mut h).undo();
+    h.run_steps(2);
+    assert_eq!(clip(&mut h, 1, 0).notes().len(), 3);
+}
+
+#[test]
 fn automation_points() {
     let mut h = demo();
     let (y, x) = (app(&mut h).arr.rows[3].1 + 66.0, app(&mut h).arr.px(8.0));

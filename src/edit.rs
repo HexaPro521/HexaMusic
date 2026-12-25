@@ -139,6 +139,26 @@ pub fn legato(notes: &mut [Note], sel: impl Fn(&Note) -> bool) {
     }
 }
 
+/// Plays the notes of each chord one after another, from the lowest up, for as long as the chord
+/// lasted. The new notes have no id yet.
+pub fn arpeggio(notes: &mut Vec<Note>, sel: impl Fn(&Note) -> bool, step: f64) -> Vec<Note> {
+    let mut picked: Vec<Note> = notes.iter().filter(|n| sel(n)).copied().collect();
+    picked.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
+    let mut made = vec![];
+    let mut gone = vec![];
+    for chord in picked.chunk_by(|a, b| (a.start - b.start).abs() < 1e-6).filter(|c| c.len() > 1) {
+        let len = chord.iter().map(|n| n.len).fold(0.0, f64::max);
+        gone.extend(chord.iter().map(|n| n.id));
+        let count = ((len / step - 1e-6).ceil() as usize).max(1);
+        made.extend((0..count).map(|i| {
+            let at = i as f64 * step;
+            Note { id: 0, start: chord[0].start + at, len: step.min(len - at), ..chord[i % chord.len()] }
+        }));
+    }
+    notes.retain(|n| !gone.contains(&n.id));
+    made
+}
+
 pub fn humanize(notes: &mut [Note], sel: impl Fn(&Note) -> bool, seed: u32) {
     let mut r = crate::dsp::Rng::new(seed.wrapping_mul(2654435761));
     for n in notes.iter_mut().filter(|n| sel(n)) {
@@ -187,6 +207,17 @@ mod tests {
         let n = apply(&a, AudioOp::Normalize, 0.0, 10.0);
         assert!((n.ch[0][99] - db_to_gain(-0.3)).abs() < 1e-5);
         assert_eq!(apply(&a, AudioOp::Crop, 3.0, 3.0).frames(), 0);
+    }
+    #[test]
+    fn arpeggios() {
+        let n = |id, pitch, start, len| Note { id, pitch, vel: 0.5, start, len };
+        let mut v = vec![n(1, 67, 1.0, 1.1), n(2, 60, 1.0, 1.1), n(3, 64, 1.0, 1.1), n(4, 50, 3.0, 1.0)];
+        let made = arpeggio(&mut v, |_| true, 0.25);
+        // A single note is no chord.
+        assert_eq!(v.iter().map(|n| n.id).collect::<Vec<_>>(), [4]);
+        assert_eq!(made.iter().map(|n| n.pitch).collect::<Vec<_>>(), [60, 64, 67, 60, 64]);
+        assert_eq!((made[2].start, made[2].len), (1.5, 0.25));
+        assert!((made[4].start + made[4].len - 2.1).abs() < 1e-9);
     }
     #[test]
     fn note_tools() {

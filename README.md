@@ -72,7 +72,7 @@ Only the drawing moves: edits take effect at once. **Options > Animations** turn
 ## What it does
 
 - **Song view**: audio and MIDI clips on any number of tracks; move, copy, trim, split, join, fade, loop.
-- **Piano roll**: draw, resize, velocity, quantize, humanize, legato, transpose, scale highlighting, drum names.
+- **Piano roll**: draw, resize, velocity, quantize, humanize, legato, chords, arpeggios, transpose, scale highlighting, drum names.
 - **Audio editor**: normalize, reverse, fades, cut, crop, gain, time stretch, pitch shift.
 - **Instruments**: subtractive synth with presets, drum machine, sampler, SoundFont (.sf2) player.
 - **Effects**: EQ, filter, compressor, gate, distortion, bitcrusher, chorus, phaser, tremolo, delay, reverb, width, limiter.
