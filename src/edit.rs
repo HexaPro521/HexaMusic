@@ -127,6 +127,19 @@ pub fn quantize(notes: &mut [Note], sel: impl Fn(&Note) -> bool, grid: f64, stre
     }
 }
 
+/// Every second step of the grid comes later, as in swing and shuffle: long, short, long, short.
+pub fn swing(notes: &mut [Note], sel: impl Fn(&Note) -> bool, grid: f64) {
+    for n in notes.iter_mut().filter(|n| sel(n)) {
+        let step = (n.start / grid).round();
+        // Notes that are not on the grid, or already swing, stay.
+        if step.rem_euclid(2.0) == 1.0 && (n.start / grid - step).abs() < 0.1 {
+            let late = (step + 1.0 / 3.0) * grid - n.start;
+            n.start += late;
+            n.len = (n.len - late).max(grid / 6.0);
+        }
+    }
+}
+
 /// Stretch each note to meet the next one that starts later.
 pub fn legato(notes: &mut [Note], sel: impl Fn(&Note) -> bool) {
     let mut starts: Vec<f64> = notes.iter().filter(|n| sel(n)).map(|n| n.start).collect();
@@ -225,6 +238,14 @@ mod tests {
         let mut v = vec![n(0.1, 0.2), n(1.05, 0.2), n(1.05, 0.3)];
         quantize(&mut v, |_| true, 0.25, 1.0);
         assert_eq!((v[0].start, v[1].start), (0.0, 1.0));
+        let mut w = vec![n(0.0, 0.5), n(0.5, 0.5), n(1.0, 0.5), n(1.5, 0.5), n(1.7, 0.1)];
+        swing(&mut w, |_| true, 0.5);
+        let once = w.clone();
+        swing(&mut w, |_| true, 0.5);
+        assert_eq!(w, once);
+        for (a, (start, len)) in w.iter().zip([(0.0, 0.5), (2.0 / 3.0, 1.0 / 3.0), (1.0, 0.5), (5.0 / 3.0, 1.0 / 3.0), (1.7, 0.1)]) {
+            assert!((a.start - start).abs() < 1e-9 && (a.len - len).abs() < 1e-9, "{a:?}");
+        }
         legato(&mut v, |_| true);
         assert_eq!((v[0].len, v[1].len), (1.0, 0.2));
     }

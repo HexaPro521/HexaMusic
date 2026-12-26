@@ -618,6 +618,11 @@ impl App {
                     shift(v, -start);
                 }
             }
+            if ui.button("Swing").on_hover_text("Every second step of the grid comes later: long, short, long, short").clicked() {
+                shift(v, start);
+                edit::swing(v, &on, grid);
+                shift(v, -start);
+            }
             if ui.button("Humanize").on_hover_text("Small random changes of time and velocity").clicked() {
                 edit::humanize(v, &on, seed);
                 self.p.next_id += 1;
