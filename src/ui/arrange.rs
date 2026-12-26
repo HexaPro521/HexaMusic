@@ -469,7 +469,11 @@ impl App {
             } else {
                 "Double-click an instrument lane to add a MIDI clip, or drop audio and MIDI files here.\nTo hear a finished song, choose File > Open demo song."
             };
-            text(&p, area.center_bottom() - vec2(0.0, 50.0), Align2::CENTER_CENTER, msg, 13.0, DIM);
+            // In as many lines as a phone needs.
+            let mut job = egui::text::LayoutJob::simple(msg.into(), egui::FontId::proportional(13.0), DIM, area.width() - 24.0);
+            job.halign = egui::Align::Center;
+            let g = p.layout_job(job);
+            p.galley(area.center_bottom() - vec2(0.0, 34.0 + g.size().y), g, DIM);
         }
     }
 
