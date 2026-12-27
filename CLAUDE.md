@@ -1,7 +1,7 @@
 # HexaMusic
 
 HexaMusic is a multitrack music editor for Windows, Linux, macOS, Android and the web, written in Rust with egui/eframe.
-It is one of thirteen Hexa apps that look and work alike. `README.md` says what it can do.
+It is one of the Hexa apps, which look and work alike. `README.md` says what it can do.
 
 ## Code
 - `model.rs`, `params.rs`: the document, and the table that describes every knob.
