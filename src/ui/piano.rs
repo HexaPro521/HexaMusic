@@ -73,6 +73,31 @@ const CHORDS: [(&str, &[u8]); 11] = [
     ("Minor seventh", &[0, 3, 7, 10]),
 ];
 
+/// Rows of chords that sound good together, as steps of the scale from 0. One chord fills a bar.
+const ROWS_MAJOR: [(&str, &[usize]); 6] = [
+    ("Pop", &[0, 4, 5, 3]),
+    ("Fifties", &[0, 5, 3, 4]),
+    ("Longing", &[5, 3, 0, 4]),
+    ("Jazz", &[1, 4, 0, 5]),
+    ("Canon", &[0, 4, 5, 2, 3, 0, 3, 4]),
+    ("Blues, 12 bars", &[0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4]),
+];
+const ROWS_MINOR: [(&str, &[usize]); 6] = [
+    ("Epic", &[0, 5, 2, 6]),
+    ("Sad", &[0, 3, 5, 4]),
+    ("Going down", &[0, 6, 5, 4]),
+    ("Restless", &[0, 5, 3, 4]),
+    ("Calm", &[0, 2, 6, 3]),
+    ("Blues, 12 bars", &[0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4]),
+];
+/// The rows for a scale, and the scale of seven notes that their chords are made of.
+fn rows(scale: usize) -> (&'static [(&'static str, &'static [usize])], &'static [u8]) {
+    let s = SCALES[scale].1;
+    let minor = s.contains(&3) && !s.contains(&4);
+    let full = if s.len() == 7 { s } else { SCALES[if minor { 2 } else { 1 }].1 };
+    (if minor { &ROWS_MINOR } else { &ROWS_MAJOR }, full)
+}
+
 /// The pitches of a chord on `pitch`. Those above the highest note are left out.
 pub(super) fn chord(kind: usize, pitch: u8, root: usize, scale: usize) -> Vec<u8> {
     let steps: Vec<u8> = match CHORDS[kind].1 {
@@ -516,6 +541,20 @@ impl App {
         self.notes = ids.into_iter().collect();
         self.audition(track, pitch, 0.8);
     }
+    /// Adds one chord for each bar, from the first bar after the last note on.
+    fn add_row(&mut self, clip: Id, chords: &[[u8; 4]]) {
+        let bar = self.p.bar();
+        let ids: Vec<Id> = (0..chords.len() * 4).map(|_| self.p.new_id()).collect();
+        let Some(c) = self.p.clip_mut(clip) else { return };
+        let ClipKind::Midi { len, notes } = &mut c.kind else { return };
+        let end = notes.iter().map(|n| n.start + n.len).fold(0.0, f64::max);
+        let from = (end / bar - 1e-6).ceil().max(0.0) * bar;
+        for (i, id) in ids.iter().enumerate() {
+            notes.push(Note { id: *id, pitch: chords[i / 4][i % 4], vel: 0.7, start: from + (i / 4) as f64 * bar, len: bar });
+        }
+        fit_clip(len, notes, bar);
+        self.notes = ids.into_iter().collect();
+    }
     /// Grid position at or before a clip-relative beat, on the song's grid.
     fn song_floor(&self, clip: Id, b: f64) -> f64 {
         let s = self.p.clip(clip).map_or(0.0, |c| c.1.start);
@@ -665,6 +704,24 @@ impl App {
                     ui.selectable_value(&mut self.piano.chord, i, c.0);
                 }
             }).response, "Chord that Draw adds");
+            let drums = self.p.tracks.iter().any(|t| t.inst.kind == InstKind::Drums && t.clips.iter().any(|c| c.id == clip));
+            if !drums {
+                let (list, scale) = rows(self.piano.scale);
+                let mut pick = None;
+                ui.menu_button("Chord row", |ui| {
+                    ui.label(egui::RichText::new("One chord for each bar, after the last note").color(DIM).size(11.0));
+                    for (name, steps) in list {
+                        let names: Vec<String> = steps.iter().map(|s| edit::chord_name(*s, self.piano.root, scale, &ROOTS)).collect();
+                        if ui.button(format!("{name}:  {}", names.join("  "))).clicked() {
+                            pick = Some(*steps);
+                            ui.close();
+                        }
+                    }
+                }).response.on_hover_text("Add chords that sound good together, in the chosen scale");
+                if let Some(steps) = pick {
+                    self.add_row(clip, &edit::progression(steps, self.piano.root, scale));
+                }
+            }
             let n = self.notes.len();
             let info = if n > 0 { format!("{n} selected") } else { keys(ui.ctx(), "Right-click erases. Ctrl+wheel zooms.") };
             if !roomy {

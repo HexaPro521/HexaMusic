@@ -196,6 +196,32 @@ fn chords_and_arpeggios() {
 }
 
 #[test]
+fn chord_rows() {
+    let mut h = demo();
+    let c = clip(&mut h, 1, 0);
+    app(&mut h).open(c.id);
+    app(&mut h).p.clip_mut(c.id).unwrap().notes_mut().unwrap().clear();
+    h.run_steps(3);
+    let bar = app(&mut h).p.bar();
+    for times in 1..=2 {
+        h.get_by_label("Chord row").click();
+        h.run_steps(4);
+        if times == 1 { shot(&mut h, "chord-row") }
+        h.get_by_label("Pop:  C  G  Am  F").click();
+        h.run_steps(4);
+        let c = clip(&mut h, 1, 0);
+        assert_eq!(c.notes().len(), 16 * times);
+        let last = c.notes().iter().map(|n| n.start + n.len).fold(0.0, f64::max);
+        assert_eq!(last, bar * 4.0 * times as f64);
+        assert_eq!(app(&mut h).notes.len(), 16);
+    }
+    app(&mut h).undo();
+    h.run_steps(2);
+    assert_eq!(clip(&mut h, 1, 0).notes().len(), 16);
+    shot(&mut h, "chord-row-notes");
+}
+
+#[test]
 fn automation_points() {
     let mut h = demo();
     let (y, x) = (app(&mut h).arr.rows[3].1 + 66.0, app(&mut h).arr.px(8.0));

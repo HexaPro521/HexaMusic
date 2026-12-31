@@ -172,6 +172,40 @@ pub fn arpeggio(notes: &mut Vec<Note>, sel: impl Fn(&Note) -> bool, step: f64) -
     made
 }
 
+/// The three notes on a step (from 0) of a scale of seven notes, within an octave of its root.
+fn triad(step: usize, root: usize, scale: &[u8]) -> [u8; 3] {
+    [0, 2, 4].map(|k| ((root + scale[(step + k) % 7] as usize) % 12) as u8)
+}
+/// The name of a chord on a step of a scale, such as "Am".
+pub fn chord_name(step: usize, root: usize, scale: &[u8], names: &[&str; 12]) -> String {
+    let [a, b, c] = triad(step, root, scale).map(|p| p as usize);
+    let kind = match ((b + 12 - a) % 12, (c + 12 - a) % 12) { (3, 7) => "m", (3, 6) => "dim", (4, 8) => "aug", _ => "" };
+    format!("{}{kind}", names[a])
+}
+/// The pitches for each step: a low note, and three in the middle that move as little as possible
+/// from one chord to the next.
+pub fn progression(steps: &[usize], root: usize, scale: &[u8]) -> Vec<[u8; 4]> {
+    let mut last: Option<[u8; 3]> = None;
+    steps.iter().map(|s| {
+        let t = triad(*s, root, scale);
+        // The three ways to stack the chord, from every place around the middle C.
+        let ways = (52..=67u8).filter_map(|low| {
+            let k = t.iter().position(|p| *p == low % 12)?;
+            let up = |from: u8, pc: u8| from + (pc + 12 - from % 12) % 12;
+            let b = up(low, t[(k + 1) % 3]);
+            Some([low, b, up(b, t[(k + 2) % 3])])
+        });
+        let far = |w: &[u8; 3]| match last {
+            Some(l) => w.iter().zip(l).map(|(a, b)| a.abs_diff(b) as u32).sum::<u32>(),
+            // The first one stands on its own root.
+            None => w[0].abs_diff(60) as u32 + if w[0] % 12 == t[0] { 0 } else { 100 },
+        };
+        let w = ways.min_by_key(far).unwrap();
+        last = Some(w);
+        [36 + (t[0] + 8) % 12 + 4, w[0], w[1], w[2]]
+    }).collect()
+}
+
 pub fn humanize(notes: &mut [Note], sel: impl Fn(&Note) -> bool, seed: u32) {
     let mut r = crate::dsp::Rng::new(seed.wrapping_mul(2654435761));
     for n in notes.iter_mut().filter(|n| sel(n)) {
@@ -183,6 +217,30 @@ pub fn humanize(notes: &mut [Note], sel: impl Fn(&Note) -> bool, seed: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn chords_follow_each_other() {
+        const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+        let (major, harmonic) = ([0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 11]);
+        let name = |s, r, k: &[u8]| chord_name(s, r, k, &NAMES);
+        assert_eq!([0, 4, 5, 3, 6].map(|s| name(s, 0, &major)), ["C", "G", "Am", "F", "Bdim"]);
+        assert_eq!([0, 4].map(|s| name(s, 9, &harmonic)), ["Am", "E"]);
+        let p = progression(&[0, 4, 5, 3], 0, &major);
+        assert_eq!(p[0][1..], [60, 64, 67]);
+        for root in 0..12 {
+            let all = progression(&[0, 1, 2, 3, 4, 5, 6, 0], root, &major);
+            for (i, c) in all.iter().enumerate() {
+                assert!((40..52).contains(&c[0]) && c[0] < c[1] && c[1] < c[2] && c[2] < c[3] && c[3] < 84, "{c:?}");
+                let mut have = [c[1] % 12, c[2] % 12, c[3] % 12];
+                let mut want = triad(i % 7, root, &major);
+                have.sort();
+                want.sort();
+                assert_eq!(have, want);
+                assert_eq!(c[0] % 12, triad(i % 7, root, &major)[0]);
+            }
+            // No voice jumps.
+            assert!(all.windows(2).all(|w| (1..4).all(|k| w[0][k].abs_diff(w[1][k]) <= 5)), "{all:?}");
+        }
+    }
 
     fn tone(hz: f32, n: usize) -> AudioData {
         AudioData::new("t", 48000, vec![(0..n).map(|i| (i as f32 * hz * std::f32::consts::TAU / 48000.0).sin() * 0.5).collect(); 2])
