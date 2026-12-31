@@ -34,8 +34,6 @@
     note.remove();
   } catch (e) {
     console.error(e);
-    // Some browsers offer WebGPU but cannot use it. Once more with WebGL.
-    if (!location.search.includes('webgl')) location.replace('?webgl');
     text.textContent = `HexaMusic could not start: ${e?.message ?? e}. It needs a current browser with WebAssembly and WebGL.`;
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

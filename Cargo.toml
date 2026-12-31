@@ -48,7 +48,8 @@ jni = { version = "0.22", optional = true }
 ndk-context = { version = "0.1", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-eframe = { version = "0.38.1", optional = true, default-features = false, features = ["default_fonts", "wgpu"] }
+# Not wgpu: its WebGL drawing fails in Safari on iPhones. This is also smaller.
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["default_fonts", "glow"] }
 js-sys = { version = "0.3", optional = true }
 libm = "0.2"
 wasm-bindgen = { version = "=0.2.130", optional = true }

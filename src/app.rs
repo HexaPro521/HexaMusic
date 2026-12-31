@@ -1601,7 +1601,7 @@ impl eframe::App for App {
         #[cfg(not(target_os = "android"))]
         self.frame(ui);
     }
-    fn on_exit(&mut self) {
+    fn on_exit(&mut self, #[cfg(target_arch = "wasm32")] _: Option<&eframe::glow::Context>) {
         self.shutdown();
     }
 }

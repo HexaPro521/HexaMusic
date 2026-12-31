@@ -58,10 +58,9 @@ A 32-bit program can use 2 to 4 GB of memory however much the device has, so ver
 
 ## Graphics
 
-The interface is drawn with Vulkan or DirectX 12 on Windows, Metal on macOS, Vulkan on Linux and Android, and WebGPU in
-browsers that have it. Where that is missing, OpenGL (WebGL in browsers) takes over. **Options > Devices** shows what is in use.
-To choose by hand on a computer, set `WGPU_BACKEND` to `vulkan`, `dx12`, `metal` or `gl` before starting; on the website, add `?webgl`
-to the address. If Vulkan crashes while the Android app starts, the app uses OpenGL from the next start until it is updated.
+The interface is drawn with Vulkan or DirectX 12 on Windows, Metal on macOS, Vulkan on Linux and Android, and WebGL in
+browsers. Where the first ones are missing, OpenGL takes over. **Options > Devices** shows what is in use.
+To choose by hand on a computer, set `WGPU_BACKEND` to `vulkan`, `dx12`, `metal` or `gl` before starting. If Vulkan crashes while the Android app starts, the app uses OpenGL from the next start until it is updated.
 The sound engine runs on the processor and does not depend on any of this.
 
 ## Animations
